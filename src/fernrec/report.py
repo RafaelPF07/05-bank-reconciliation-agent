@@ -9,6 +9,12 @@ def _pct(x: float | None) -> str:
     return "n/a" if x is None else f"{100 * x:.1f}%"
 
 
+def _cell(key: str, value: float | None) -> str:
+    if value is None:
+        return "n/a"
+    return f"{value:.0f}" if key.endswith("lines") else f"{value:.3f}"
+
+
 def render_markdown(m: Metrics, title: str = "Reconciliation run") -> str:
     lines = [
         f"# {title}",
@@ -26,12 +32,12 @@ def render_markdown(m: Metrics, title: str = "Reconciliation run") -> str:
         f"| Minutes saved (estimate) | {'n/a' if m.minutes_saved is None else f'{m.minutes_saved:.0f}'} |",
     ]
     if m.per_scenario:
-        keys = sorted({k for v in m.per_scenario.values() for k in v})
+        keys = list(dict.fromkeys(k for v in m.per_scenario.values() for k in v))
         lines += ["", "## By scenario", "", "| Scenario | " + " | ".join(keys) + " |",
                   "|---|" + "---|" * len(keys)]
         for name in sorted(m.per_scenario):
             row = m.per_scenario[name]
-            lines.append(f"| {name} | " + " | ".join(f"{row.get(k, float('nan')):.3f}" for k in keys) + " |")
+            lines.append(f"| {name} | " + " | ".join(_cell(k, row.get(k)) for k in keys) + " |")
     if m.notes:
         lines += ["", "## Notes and assumptions", ""] + [f"- {n}" for n in m.notes]
     return "\n".join(lines) + "\n"

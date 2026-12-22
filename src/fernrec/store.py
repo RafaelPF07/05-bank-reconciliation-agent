@@ -219,6 +219,31 @@ class Store:
         return [Decision(r["proposal_id"], bool(r["approved"]), r["decided_by"], r["decided_at"],
                          r["note"], r["seconds_spent"]) for r in cur]
 
+    def retire_alternatives(self, approved_id: str) -> int:
+        """After an approval, close the undecided proposals that explain the same bank line.
+
+        They become NO_MATCH, not REJECTED: nobody judged them, so they must not count as
+        human disagreement. Returns how many were closed.
+        """
+        approved = self.proposal(approved_id)
+        if approved is None:
+            raise KeyError(approved_id)
+        lines = set(approved.candidate.bank_ids)
+        rivals = [p.id for p in self.proposals(ProposalStatus.NEEDS_REVIEW)
+                  if p.id != approved_id and lines & set(p.candidate.bank_ids)]
+        with self.tx() as c:
+            note = f" [closed: {approved_id} was approved]"
+            c.executemany("UPDATE proposals SET status = ?, reason = reason || ? WHERE id = ?",
+                          [(ProposalStatus.NO_MATCH.value, note, r) for r in rivals])
+        return len(rivals)
+
+    def clear_undecided(self) -> int:
+        """Delete proposals that no person has decided on, so a new run replaces the old one."""
+        undecided = "SELECT id FROM proposals WHERE id NOT IN (SELECT proposal_id FROM decisions)"
+        with self.tx() as c:
+            c.execute(f"DELETE FROM proposal_links WHERE proposal_id IN ({undecided})")
+            return c.execute(f"DELETE FROM proposals WHERE id IN ({undecided})").rowcount
+
     # ---- chase drafts ----------------------------------------------------------------
     def save_chase_draft(self, ledger_id: str, stage: str, subject: str, body: str) -> int:
         with self.tx() as c:

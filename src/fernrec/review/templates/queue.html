@@ -44,6 +44,16 @@
   <form method="post" action="/proposals/{{ r.p.id }}/reject" style="display:inline"><button class="no">Reject</button></form>
 </div>
 {% endfor %}
+<h1>Lines nothing explains ({{ unexplained|length }})</h1>
+<p class="meta">Bank fees and transfers belong here. Anything else may be a bill that was never entered.</p>
+{% if unexplained %}
+<div class="card">
+  <table>
+    <tr><th>Bank date</th><th>Description</th><th class="num">Amount</th></tr>
+    {% for b in unexplained %}<tr><td>{{ b.date }}</td><td>{{ b.description }}</td><td class="num">{{ b.amount_pence|money }}</td></tr>{% endfor %}
+  </table>
+</div>
+{% endif %}
 <script>
   // Record seconds between page load and the click, for the time-saved metric.
   const t0 = performance.now();

@@ -6,6 +6,7 @@ Commands
   match     run the pipeline on what is in the store and save proposals
   review    start the review UI on http://127.0.0.1:8765
   chase     write chase-email drafts for overdue sales invoices (never sends)
+  report    metrics for the stored run and decisions, against a truth or label file
   eval      run the pipeline on a synthetic seed and print the metrics report
 """
 
@@ -21,9 +22,10 @@ from fernrec.config import PROJECT_ROOT, load_settings
 
 def _cmd_synth(a: argparse.Namespace) -> None:
     from fernrec.synth import SynthConfig, generate
+    from fernrec.synth.stress import generate_hard
     from fernrec.synth.writers import write_all
 
-    ds = generate(SynthConfig(seed=a.seed, months=a.months))
+    ds = generate_hard(a.seed, a.months) if a.stress else generate(SynthConfig(seed=a.seed, months=a.months))
     paths = write_all(ds, Path(a.out))
     print(f"{len(ds.bank_lines)} bank lines, {len(ds.ledger_items)} ledger items, "
           f"{len(ds.truth.links)} true links")
@@ -59,6 +61,7 @@ def _cmd_ingest(a: argparse.Namespace) -> None:
 
 def _cmd_match(a: argparse.Namespace) -> None:
     from fernrec.match.pipeline import run
+    from fernrec.models import ProposalStatus
     from fernrec.store import Store
 
     s = load_settings()
@@ -70,7 +73,18 @@ def _cmd_match(a: argparse.Namespace) -> None:
         from fernrec.llm.client import LlmMatcher
 
         llm = LlmMatcher.from_settings(s.anthropic_api_key, s.anthropic_model, s.llm_max_candidates)
-    result = run(store.bank_lines(), store.ledger_items(), llm=llm)
+    # A new run replaces the old one, but never a person's decision: approved lines and items
+    # are taken out, and a rejected pairing is not proposed again.
+    store.clear_undecided()
+    decided = store.proposals()
+    approved = [p for p in decided if p.status == ProposalStatus.APPROVED]
+    done_lines = {b for p in approved for b in p.candidate.bank_ids}
+    done_items = {x for p in approved for x in p.candidate.ledger_ids}
+    rejected = {(p.candidate.bank_ids, p.candidate.ledger_ids) for p in decided if p.status == ProposalStatus.REJECTED}
+    result = run([b for b in store.bank_lines() if b.id not in done_lines],
+                 [i for i in store.ledger_items() if i.id not in done_items], llm=llm)
+    result.proposals = [p for p in result.proposals
+                        if (p.candidate.bank_ids, p.candidate.ledger_ids) not in rejected]
     for p in result.proposals:
         store.save_proposal(p, result.run_id)
     print(f"run {result.run_id}: {len(result.proposals)} proposals, "
@@ -101,17 +115,35 @@ def _cmd_chase(a: argparse.Namespace) -> None:
     print(f"{len(drafts)} drafts written (NOT sent): {paths[0].parent if paths else '-'}")
 
 
+def _cmd_report(a: argparse.Namespace) -> None:
+    from fernrec.eval.metrics import compute_metrics
+    from fernrec.ingest.truth_csv import parse_truth_csv
+    from fernrec.report import render_markdown
+    from fernrec.store import Store
+
+    s = load_settings()
+    store = Store(a.db or s.db_path)
+    truth = parse_truth_csv(Path(a.truth))
+    lines = store.bank_lines()
+    unlabelled = {b.id for b in lines} - {b for b, _ in truth.links} - set(truth.expected_unmatched)
+    if unlabelled:
+        raise SystemExit(f"{len(unlabelled)} bank lines have no label in {a.truth}; label them or ingest fewer lines")
+    m = compute_metrics(store.proposals(), truth, store.decisions(), len(lines), s.manual_seconds_per_line)
+    print(render_markdown(m, a.title))
+
+
 def _cmd_eval(a: argparse.Namespace) -> None:
     from fernrec.eval.metrics import compute_metrics
     from fernrec.match.pipeline import run
     from fernrec.report import render_markdown
     from fernrec.synth import SynthConfig, generate
+    from fernrec.synth.stress import generate_hard
 
-    ds = generate(SynthConfig(seed=a.seed, months=a.months))
+    ds = generate_hard(a.seed, a.months) if a.stress else generate(SynthConfig(seed=a.seed, months=a.months))
     result = run(ds.bank_lines, ds.ledger_items)
     m = compute_metrics(result.proposals, ds.truth, [], len(ds.bank_lines),
                         load_settings().manual_seconds_per_line)
-    print(render_markdown(m, f"Synthetic seed {a.seed}"))
+    print(render_markdown(m, f"Synthetic seed {a.seed}{' (stress set)' if a.stress else ''}"))
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -123,6 +155,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--seed", type=int, default=7)
     p.add_argument("--months", type=int, default=6)
     p.add_argument("--out", default=str(PROJECT_ROOT / "data" / "synthetic"))
+    p.add_argument("--stress", action="store_true", help="missing bills, twin bills, typos, weak references")
     p.set_defaults(fn=_cmd_synth)
 
     p = sub.add_parser("ingest", help="load bank + ledger files into SQLite")
@@ -149,9 +182,16 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--db")
     p.set_defaults(fn=_cmd_chase)
 
+    p = sub.add_parser("report", help="metrics for the stored run against a truth or label file")
+    p.add_argument("--truth", required=True, help="CSV: bank_id, ledger_id, scenario, unmatched_reason")
+    p.add_argument("--title", default="Stored run")
+    p.add_argument("--db")
+    p.set_defaults(fn=_cmd_report)
+
     p = sub.add_parser("eval", help="pipeline + metrics on a synthetic seed")
     p.add_argument("--seed", type=int, default=11)
     p.add_argument("--months", type=int, default=6)
+    p.add_argument("--stress", action="store_true", help="use the stress set")
     p.set_defaults(fn=_cmd_eval)
 
     a = parser.parse_args(argv)

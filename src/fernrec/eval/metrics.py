@@ -95,16 +95,21 @@ def compute_metrics(proposals: list[Proposal], truth: GroundTruth, decisions: li
     per_scenario = {}
     for tag, lines in by_scenario.items():
         tag_auto = {link for link in auto_links if link[0] in lines}
-        tag_precision, tag_recall = precision_recall(tag_auto, {link for link in truth.links if link[0] in lines})
+        tag_truth = {link for link in truth.links if link[0] in lines}
+        tag_precision, tag_recall = precision_recall(tag_auto, tag_truth)
         auto_here = lines & auto_lines
         per_scenario[tag] = {
             "lines": float(len(lines)),
             "auto_lines": float(len(auto_here)),
             "wrong_auto_lines": float(len(auto_here - correct_lines)),
             "review_lines": float(len((lines & review_lines) - auto_here)),
-            "precision": tag_precision,
-            "recall": tag_recall,
         }
+        # Left out when undefined: a scenario with no auto links has no precision, and one with
+        # no true links (fees) has no recall. The report prints n/a.
+        if tag_auto:
+            per_scenario[tag]["precision"] = tag_precision
+        if tag_truth:
+            per_scenario[tag]["recall"] = tag_recall
 
     false_on_unmatchable = len(auto_lines - matchable)
     untouched = matchable - auto_lines - review_lines
