@@ -200,3 +200,28 @@ What had been seen, and when:
 - Seeds 900 to 919: run in full with the matcher of 6711361, as D-021 promised. Results: `docs/ROBUSTNESS.md`. An earlier attempt was stopped part-way, so some clean-set totals (nearly all "0 wrong") had been seen when fix 1 was committed. Fix 2 comes directly from these seeds. They are seen.
 - Seeds 930 to 949: run before and after fix 1. Wrong lines over all conditions went from 2,250 to 2,201. They are seen too, because fix 2 came later.
 - Seeds 960 to 979, 12 months, same conditions as D-021: not run yet. They give the headline for the final matcher, with the old matcher (6711361) run beside it. No matching change follows, whatever they show.
+
+Results (added after the run):
+- Seeds 960 to 979, all 100 conditions together: wrong lines 2,150 before both fixes and 2,050 after; auto-matched lines 362,047 and 361,743. The fixes remove about one wrong line in twenty. They do not touch the main cause.
+- The earlier seed tables (11, 201 to 203, 300 to 319, 500 to 529) keep the same auto-match counts and links. Only the queue moved: 154 to 149 and 517 to 494 (clean), 479 to 475 and 1,201 to 1,182 (stress).
+- D-009 is now true as written. D-013's sweep now gives 896 candidates and 30 wrong, with the same answer.
+- The main cause of wrong matches is a missing or ruled-out bill with a same-amount bill beside it (`docs/ROBUSTNESS.md`).
+
+## D-023: What to do about identical bills when one is ruled out (2026-12-22)
+Status: OPEN. This is Rafael's decision. Nothing has been changed.
+Context: Two bills from one supplier for the same amount tie, and a person decides. But if one of them is missing, or its AmountDue is wrong, the other looks like the only match and is auto-matched. The options do two different jobs: B and C deal with wrong balances, D with missing bills too.
+Measured on the stress set, seeds 960 to 979, 15% of bills hit (`scripts/robustness.py options`). Auto-match rate, and wrong / auto-matched lines:
+
+| Option | No damage | Wrong AmountDue | Bill never entered | Never entered, twin was |
+|---|---|---|---|---|
+| A. Keep as it is | 79.8%, 0 / 3,667 | 72.2%, 29 / 3,315 | 78.1%, 68 / 3,237 | 78.7%, 175 / 3,353 |
+| B. Ignore AmountDue | 79.8%, 0 / 3,667 | 79.8%, 0 / 3,667 | same as A | same as A |
+| C. Review if a same-amount bill is ruled out only by its balance | 79.8%, 0 / 3,667 | 70.9%, 0 / 3,255 | same as A | same as A |
+| D. Auto-match one line to one bill only with some reference | 49.8%, 0 / 2,288 | 44.2%, 8 / 2,030 | 48.2%, 40 / 1,994 | 49.0%, 95 / 2,051 |
+
+For and against:
+- A: nothing to build. Safe only if AmountDue is left empty and the ledger is complete.
+- B: looks best here, but the test flatters it, because every balance in it is wrong. With true balances it would give up the part-paid protection of D-020.
+- C: uses good balances and distrusts them only where it matters. Costs about 1 point of automation when 15% of balances are wrong, and nothing when they are empty.
+- D: the only one that helps with missing bills, and it removes less than half of those errors. It costs 30 points of automation.
+Questions for Rafael: will the pilot ledger have AmountDue filled in? How often is a pilot bill missing when it is paid? How many pilot payments quote an invoice number?

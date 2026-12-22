@@ -27,6 +27,8 @@ Run the commands in your own PowerShell window, in the project folder. For part 
 - [ ] For subcontractors, fill CISRate (20, 30 or 0), CISMaterials and RetentionRate (5 means 5%). Without them their payments will not match.
 - [ ] Add one `tax_liability` row per monthly HMRC CIS payment.
 - [ ] Leave AmountDue empty. A paid bill shows 0 there, which tells the matcher that no payment is expected, and a wrong balance can push the payment onto an identical unpaid bill (D-020). For the same reason, check part-paid bills by hand if you import from Xero, which always fills it.
+- [ ] Check that every bill has been entered, against supplier statements if you can. A missing bill is the biggest known cause of wrong automatic matches, above all from suppliers who charge the same amount each month (`ROBUSTNESS.md`).
+- [ ] Decide D-023 before you see any result.
 - [ ] Include bills from before the quarter that were paid in it, and older bills whose retention was released in it.
 
 ### A4. Load it

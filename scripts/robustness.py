@@ -1,13 +1,13 @@
 """How the matcher degrades as the books get worse. PLUMBING. Synthetic data only.
 
-  uv run python scripts/robustness.py run --seeds 900 901 ... --out docs/results/robustness.csv
-  uv run python scripts/robustness.py show docs/results/robustness.csv      tables for the README
+  uv run python scripts/robustness.py run --seeds 900 901 ... --out data/synthetic/robustness.csv
+  uv run python scripts/robustness.py show data/synthetic/robustness.csv      tables for docs/ROBUSTNESS.md
   uv run python scripts/robustness.py options --seeds 960 961 ...           the open choices in D-023
-  uv run python scripts/robustness.py plot docs/results/robustness.csv      docs/img/robustness.png
+  uv run python scripts/robustness.py plot data/synthetic/robustness.csv      docs/img/robustness.png
 
 Each condition damages every seed's clean and stress set in one way (fernrec.synth.corrupt) at 5%,
 15% and 30%, or in all fifteen ways at once at 1%, 2% and 5% each. Rates, seeds and measures were
-fixed in docs/DECISIONS.md D-021 before the first run. One row per condition, pooled over seeds.
+fixed in docs/DECISIONS.md D-021 and D-022 before the runs. One row per condition, pooled over seeds.
 """
 
 from __future__ import annotations
@@ -235,7 +235,8 @@ def main() -> None:
     p.add_argument("csv", type=Path)
     p.add_argument("--base", choices=("clean", "stress"), default="stress")
     p.add_argument("--img", type=Path, default=IMG)
-    p.add_argument("--title", default="How each kind of bad bookkeeping changes the matcher's results")
+    p.add_argument("--title",
+                   default="Bad payments mostly cost automation. Bills missing from the ledger cause wrong matches.")
     p.set_defaults(fn=cmd_plot)
     a = parser.parse_args()
     a.fn(a)

@@ -1,8 +1,43 @@
 # fernrec
 
-A bank reconciliation assistant for a small UK property developer. It matches bank statement lines to invoices, bills and tax liabilities, auto-matches only what it is very sure of, and queues the rest for a person to approve or reject.
+Matches a small UK property developer's bank statement to its invoices and bills. It auto-matches only what it is sure of and queues the rest for a person.
 
-It is designed for a UK property development business. It has **not been run on the pilot business's data yet**: every number below comes from a synthetic dataset of a fictional developer. This repository contains no real data.
+It is built for construction accounts, where the bank rarely shows the invoice total: a £10,000 subcontractor invoice can arrive as an £8,000 payment, after £1,500 of CIS tax and £500 of retention.
+
+**What was found, on synthetic data:**
+
+- On a stress test (20 fictional years of books, about 3,700 matched lines) it auto-matched 79.8% of lines and got none wrong.
+- That was too flattering, because the same author wrote the test data and the matcher. So the books were then damaged in fifteen ways, most of them new to it.
+- Bad **payments** (no reference, unknown payee, a bank fee inside, late, split) cost automation but almost no accuracy.
+- Bills **missing from the ledger** do real harm. With 15% missing, 2.1% of automatic matches were wrong. If the supplier's next identical bill was there instead, 5.2% were.
+
+![Chart: wrong matches and auto-match rate for fifteen kinds of damage](docs/img/robustness.png)
+
+It has **not been run on real books yet**. It is designed for a UK property development business, and that pilot is pending. This repository contains no real data.
+
+## Try it
+
+One command makes fictional books, matches them, prints the results and opens the review page (Windows PowerShell):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\setup.ps1
+uv run fernrec demo                    # then http://127.0.0.1:8765, Ctrl+C to stop
+```
+
+![Review queue on synthetic data](docs/img/review_queue.jpg)
+
+The same steps one by one, plus chase drafts:
+
+```powershell
+uv run fernrec synth --seed 7 --stress
+uv run fernrec ingest --bank data/synthetic/bank.csv --ledger data/synthetic/ledger.csv
+uv run fernrec match
+uv run fernrec review
+uv run fernrec chase --today 2026-12-31 --out data/processed/drafts
+uv run fernrec report --truth data/synthetic/truth.csv
+```
+
+Checks: `uv run pytest`, `uv run ruff check .`, `uv run mypy`.
 
 ## What it does
 
@@ -18,63 +53,53 @@ It is designed for a UK property development business. It has **not been run on 
 
 The construction rules live in the expected-amount logic: CIS deductions (20%, 30% or 0% of labour, never on VAT or materials), domestic reverse charge VAT, retentions held and released, stage payments, foreign currency and the monthly HMRC CIS payment.
 
-![Review queue on synthetic data](docs/img/review_queue.jpg)
-
 ## Results
+
+### Without added damage
 
 | Dataset | Lines | Auto-match rate | Precision (links) | Line accuracy | Review queue | Time per month |
 |---|---|---|---|---|---|---|
-| Synthetic, seeds 201 to 203 | 394 | 92.6% (336/363) | 100% (426/426) | 100% (336/336) | 27 | n/a |
-| Synthetic stress set, seeds 201 to 203 | 419 | 78.6% (286/364) | 100% (324/324) | 100% (286/286) | 68 | n/a |
-| Synthetic, seeds 300 to 319 | 2,602 | 92.8% (2,207/2,379) | 100% (2,891/2,891) | 100% (2,207/2,207) | 154 | n/a |
-| Synthetic stress set, seeds 300 to 319 | 2,875 | 80.0% (1,977/2,470) | 100% (2,245/2,245) | 100% (1,977/1,977) | 479 | n/a |
-| Synthetic, seeds 500 to 529, 12 months | 7,744 | 91.8% (6,513/7,091) | 100% (9,125/9,125) | 100% (6,513/6,513) | 517 | n/a |
-| Synthetic stress set, seeds 500 to 529, 12 months | 8,230 | 80.8% (5,596/6,927) | 99.97% (6,065/6,067) | 99.98% (5,596/5,597) | 1,201 | n/a |
-| Synthetic, seed 11 (seen before the final rules) | 132 | 90.8% (109/120) | 100% (141/141) | 100% (109/109) | 10 | n/a |
+| Synthetic, seeds 500 to 529, 12 months | 7,744 | 91.8% (6,513/7,091) | 100% (9,125/9,125) | 100% (6,513/6,513) | 494 | n/a |
+| Synthetic stress set, seeds 500 to 529, 12 months | 8,230 | 80.8% (5,596/6,927) | 99.97% (6,065/6,067) | 99.98% (5,596/5,597) | 1,182 | n/a |
 | **The pilot business, [quarter]: PENDING, not run** | [ ] | [ ]% | [ ]% | [ ]% | [ ] | [A] h to [B] h |
 
-Each seed is six months of data unless the row says 12 (add `--months 12`). Reproduce a row with, for example:
+These seeds had been seen before the last two fixes (D-022), which moved only the queue. Smaller runs are in `docs/LOG.md`. Reproduce with `uv run python scripts/evaluate.py table --seeds $(500..529) --months 12`, adding `--hard` for the stress set.
 
-```powershell
-uv run python scripts/evaluate.py table --seeds 201 202 203          # add --hard for the stress set
-```
-
-**How to read these numbers**
-
-- Auto-match rate = lines with an auto link / lines with a true match. Fees and transfers have no true match, so they are left out of the rate, but a wrongly matched fee would count against precision. None was.
+- Auto-match rate = lines with an auto link / lines with a true match. Fees and transfers have no true match, so they are left out of the rate, but a wrongly matched fee counts against precision.
 - Line accuracy = lines whose set of links is exactly right / lines with an auto link.
-- The review queue counts proposals. One line can have several.
-- **100% here does not mean 100% on real books.** The same generator made the tuning data and the test data, and the rules were written with knowledge of it. The error rates here hold for this generator only and say nothing about shapes it does not produce.
-- **The one wrong line** in seeds 500 to 529: a payment whose bill was missing from the ledger, matched to two other bills of that supplier that happened to add up to it. No rule was changed after seeing it.
-- **Wrong ledger balances cause wrong matches.** The rows above have no AmountDue in the ledger. In a test with random, often wrong, balances on 5%, 15% and 40% of bills, stress-set link precision fell to 99.6%, 99.1% and 98.0% (seeds 500 to 529; D-020).
-- The stress set adds bills missing from the ledger, identical unpaid twin bills, typos and weak references. Its damage rates are guesses.
-- **The first held-out run was not clean.** On stress seeds 100 to 119 it made 4 wrong auto-matches in 2,157 links (99.8%). Those showed two bad rules, which were fixed, and the table uses fresh seeds that were named in advance. History: D-013, D-016 and D-017 in `docs/DECISIONS.md`.
-- Tuning used seed 7 only.
+- The stress set adds missing bills (10%), identical unpaid twins, typos and weak references. Its rates are guesses.
+
+### With damaged books
+
+Stress set, seeds 960 to 979, 15% of rows hit. These seeds were named before the run, and nothing was changed after it.
+
+| Damage | Auto-match rate | Wrong / auto-matched lines |
+|---|---|---|
+| None | 79.8% | 0 / 3,667 |
+| No reference on the payment | 78.6% | 0 / 3,611 |
+| Payee is an unknown trading name | 73.9% | 0 / 3,395 |
+| Bank fee inside the payment | 67.7% | 0 / 3,109 |
+| Bill entered twice | 70.7% | 0 / 3,246 |
+| Bill paid twice | 71.0% | 19 / 3,281 (0.6%) |
+| Wrong AmountDue | 72.2% | 29 / 3,315 (0.9%) |
+| Bill amount keyed wrong | 69.6% | 37 / 3,196 (1.2%) |
+| Bill never entered | 78.1% | 68 / 3,237 (2.1%) |
+| Never entered, but next month's identical bill was | 78.7% | 175 / 3,353 (5.2%) |
+| All fifteen kinds at once, 5% each | 56.1% | 92 / 2,512 (3.7%) |
+| Every supplier renamed | 69.0% | 0 / 3,170 |
+
+All 100 conditions, intervals and causes: [`docs/ROBUSTNESS.md`](docs/ROBUSTNESS.md).
+
+**What this means**
+
+- The matcher cannot see that a bill is missing. A person has to check that the ledger is complete, for example against supplier statements, before trusting automatic matches.
+- The study also found two faults in the matcher. Both are fixed, and the numbers above are for the fixed version on new seeds. The original version's results are kept in the same document (D-022).
+- Better protection against wrong balances and missing bills is possible, but it costs automation. That choice is open (D-023).
+- None of this measures real books. The damage rates are guesses, and real errors may be ones nobody thought of.
 
 What goes to review: completions, most stage payments and deposits (over the £25,000 cap, or linked to a completion that is), ties between identical bills, and ambiguous batches. What is not found: batches and releases with a bill missing from the ledger, payments that mix cash and retention, and payments net of a credit note.
 
-Most confidence scores are either about 0.5 (a tie) or above 0.9. Only 3 of 5,452 fall between 0.6 and 0.8, so calibration is untested in the middle: [reliability diagram](docs/img/reliability.png), [score histogram](docs/img/score_histogram.png).
-
-## Quick start (synthetic data, Windows PowerShell)
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\setup.ps1
-uv run fernrec eval --seed 201
-uv run fernrec eval --seed 201 --stress
-```
-
-The full loop with the review page:
-
-```powershell
-uv run fernrec synth --seed 7 --stress
-uv run fernrec ingest --bank data/synthetic/bank.csv --ledger data/synthetic/ledger.csv
-uv run fernrec match
-uv run fernrec review                                        # http://127.0.0.1:8765, Ctrl+C to stop
-uv run fernrec chase --today 2026-12-31 --out data/processed/drafts
-uv run fernrec report --truth data/synthetic/truth.csv
-```
-
-Checks: `uv run pytest`, `uv run ruff check .`, `uv run mypy`.
+Most confidence scores are either about 0.5 (a tie) or above 0.9. Only 3 of 5,452 fall between 0.6 and 0.8, so calibration is untested in the middle: [reliability diagram](docs/img/reliability.png), [score histogram](docs/img/score_histogram.png). Tuning used seed 7 only.
 
 ## Architecture
 
@@ -115,7 +140,7 @@ A confident match closes its line and its bill. An unsure one stays open, so a l
 
 ## Who wrote what
 
-The problem comes from accounting work at a UK property developer. The scaffold was generated in October 2026. The matching core, the metrics and these results were written by Claude (Claude Code) on 2026-12-22, at Rafael's request (D-005). `docs/STUDY_NOTES.md` is Rafael's guide to re-implementing the core.
+The problem comes from accounting work at a UK property developer. The scaffold was generated in October 2026. The matching core, the metrics, the robustness study and these results were written by Claude (Claude Code) on 2026-12-22, at Rafael's request (D-005). `docs/STUDY_NOTES.md` is Rafael's guide to re-implementing the core.
 
 ## Status
 

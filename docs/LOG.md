@@ -73,3 +73,17 @@ Numbers: README rows for seeds 11, 201 to 203 and 300 to 319 unchanged. New rows
 Decisions: D-020 (update)
 Blocked / next:
 - Wrong AmountDue values cause wrong matches on the stress set (D-020). Leave the column empty for the pilot.
+
+## 2026-12-22: review, robustness study and two matching fixes
+Time: not measured (written by Claude)
+Milestone: M6
+Done:
+- Fifteen kinds of bookkeeping damage and a study of what they do (D-021, `ROBUSTNESS.md`). Plan committed before the run.
+- Two faults fixed (D-022): instalments that quote another invoice, and a damaged reference outweighing an exact one elsewhere. Each has a test that failed first.
+- Statements that run newest first were reported as broken on every row. Fixed.
+- `fernrec demo`: the whole loop in one command. It only ever replaces its own database.
+Tests: @@TESTS@@
+Numbers (seeds 960 to 979, stress set, 12 months): 3,667 of 4,593 matchable lines auto-matched, 0 wrong. With 15% of bills never entered: 68 of 3,237 wrong. If the next identical bill was there: 175 of 3,353.
+Decisions: D-021, D-022. D-023 is open.
+Blocked / next:
+- Rafael: decide D-023 before the pilot. Pilot, Xero and LLM comparison are still pending.
