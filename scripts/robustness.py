@@ -144,6 +144,7 @@ def cmd_plot(a: argparse.Namespace) -> None:
         ax.set_axisbelow(True)
         ax.grid(axis="x", color=grid, linewidth=0.8)
         ax.tick_params(length=0)
+        ax.tick_params(axis="y", pad=10)
         ax.spines[["top", "right", "left"]].set_visible(False)
     axes[0].set_xlim(left=0)
     axes[1].set_xlim(right=100)

@@ -44,6 +44,15 @@ def test_loop_end_to_end(loop: tuple[Path, Path], capsys: pytest.CaptureFixture[
     assert "NOT sent" in out and "| Human agreement with proposals | 50.0% |" in out and "| fee | 6 | 0 |" in out
 
 
+def test_demo_writes_only_its_own_database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                           capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr("fernrec.cli.PROJECT_ROOT", tmp_path)
+    for _ in range(2):  # the second run replaces the first
+        main(["demo", "--no-review"])
+        assert "Synthetic stress set, seed 7" in capsys.readouterr().out
+    assert [p.name for p in tmp_path.rglob("*.db")] == ["demo.db"]
+
+
 def test_second_match_run_replaces_the_first_but_keeps_decisions(loop: tuple[Path, Path],
                                                                  open_store: Callable[..., Store]) -> None:
     _, db = loop

@@ -1,6 +1,7 @@
 """Command line entry point: `uv run fernrec <command>`. PLUMBING.
 
 Commands
+  demo      the whole loop on synthetic data, ending at the review page
   synth     write a synthetic dataset (CSV, OFX, QIF, ledger, truth) to data/synthetic/
   ingest    load a bank file and a ledger CSV into the SQLite store
   match     run the pipeline on what is in the store and save proposals
@@ -33,6 +34,22 @@ def _cmd_synth(a: argparse.Namespace) -> None:
           f"{len(ds.truth.links)} true links")
     for k, p in paths.items():
         print(f"  {k}: {p}")
+
+
+def _cmd_demo(a: argparse.Namespace) -> None:
+    """Synthetic books, matched and ready to review. Always its own database, which is
+    replaced each time, so it can never touch the one with real rows."""
+    out = PROJECT_ROOT / "data" / "synthetic"
+    db = PROJECT_ROOT / "data" / "processed" / "demo.db"
+    db.unlink(missing_ok=True)
+    main(["synth", "--seed", str(a.seed), "--stress", "--out", str(out)])
+    main(["ingest", "--bank", str(out / "bank.csv"), "--ledger", str(out / "ledger.csv"), "--db", str(db)])
+    main(["match", "--db", str(db)])
+    main(["report", "--truth", str(out / "truth.csv"), "--db", str(db),
+          "--title", f"Synthetic stress set, seed {a.seed}"])
+    if not a.no_review:
+        print(f"Review page: http://127.0.0.1:{a.port}  (Ctrl+C to stop)")
+        main(["review", "--db", str(db), "--port", str(a.port)])
 
 
 def _cmd_ingest(a: argparse.Namespace) -> None:
@@ -183,6 +200,12 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--out", default=str(PROJECT_ROOT / "data" / "synthetic"))
     p.add_argument("--stress", action="store_true", help="missing bills, twin bills, typos, weak references")
     p.set_defaults(fn=_cmd_synth)
+
+    p = sub.add_parser("demo", help="synthetic books, matched, then the review page")
+    p.add_argument("--seed", type=int, default=7)
+    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--no-review", action="store_true", help="stop after the report")
+    p.set_defaults(fn=_cmd_demo)
 
     p = sub.add_parser("ingest", help="load bank + ledger files into SQLite")
     p.add_argument("--bank", required=True)
