@@ -171,3 +171,22 @@ Measured:
 - In those sets 173 of 37,500 auto links were wrong, all on the stress set: 25/5,913, 48/5,569 and 100/4,964. The code before this fix made the same 173. When the paid bill's balance is wrong, its usual amount is ruled out, and an identical unpaid twin then looks like the only match.
 - With no balances, the same seeds gave 9,125/9,125 links right (clean) and 6,065/6,067 (stress). The two wrong links are one accidental batch of two bills, the risk named in D-017. No rule was changed because of it. Seeds 500 to 529 are now seen.
 Consequences: AmountDue is trusted when it is present, so a wrong balance is worse than none. Leave it empty in the ledger CSV.
+
+## D-021: Robustness study, fixed before it is run (2026-12-22)
+Status: accepted
+Context: The generator and the matcher have the same author and share assumptions, so near-perfect precision is partly built in:
+- `_mangle` damages references in five ways and `reference_similarity` accepts those same ways.
+- The abbreviation rules were written after reading the generator's list of bank aliases (D-008), and every supplier there has a different first word.
+- Payments equal the expected cash to the penny. Fees are always separate lines.
+- Batches are one supplier's whole month and hold at most 5 bills; the search allows 6. Releases are always an unbroken run of bills, which is the rule that makes them unique (D-017).
+- Payments fall well inside the matcher's date windows. Nothing is paid twice, and in the clean set every bill gets paid.
+Decision: `synth/corrupt.py` breaks these assumptions one at a time, in fifteen ways. `scripts/robustness.py` measures the result.
+Fixed now, before any result exists on these seeds:
+- Matcher: exactly as in commit 6711361. No rule, weight or threshold changes because of seeds 900 to 919.
+- Seeds 900 to 919, 12 months, clean and stress sets. The stress set is the main result.
+- Rates: each kind alone on 5%, 15% and 30% of the rows it can apply to; all fifteen together at 1%, 2% and 5% each; every supplier renamed.
+- Measures: auto-match rate; wrong lines / auto-matched lines, where a line is wrong unless its set of links is exactly right; how often the right answer is in the queue. Intervals resample whole seeds.
+- A match to the second copy of a bill that was entered twice counts as wrong.
+- Every condition is reported, good or bad.
+- If a fault in the code is found and fixed, the fixed version is measured against the old one on seeds 930 to 949, which stay unused until then.
+Caveat: missing bills, twins and weak references were already in the stress set at fixed rates (D-015), and wrong balances in D-020. The other kinds are new. All rates are guesses, so this shows which faults hurt, not how often the pilot business's books would have them.
