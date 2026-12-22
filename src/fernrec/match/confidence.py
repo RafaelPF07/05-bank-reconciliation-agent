@@ -42,6 +42,7 @@ REF_CONFLICT_POINTS = -4.0
 FULL_MARGIN = 0.2  # a lead this big over the best rival counts as decisive
 DETERMINISTIC_CONFIDENCE = 0.995
 PART_PAYMENT_CONFIDENCE = 0.5
+BALANCE_IN_DOUBT_FACTOR = 0.5  # is the balance wrong, or the match? Like a tie, it is a coin toss
 LLM_CONFIDENCE_CAP = 0.9  # self-reported, not calibrated
 
 
@@ -75,7 +76,8 @@ def confidence(candidate: Candidate) -> float:
         return _sigmoid(GROUP_BASE + points + conflict) * (1.0 if f.get("unique") else 0.5)
     points = sum(p * f.get(name, 0.0) for name, p in FUZZY_POINTS.items())
     lead = min(f.get("margin", 1.0) / FULL_MARGIN, 1.0)
-    return _sigmoid(FUZZY_BASE + points + conflict) * (0.5 + 0.5 * lead)
+    doubt = BALANCE_IN_DOUBT_FACTOR if f.get("balance_in_doubt") else 1.0
+    return _sigmoid(FUZZY_BASE + points + conflict) * (0.5 + 0.5 * lead) * doubt
 
 
 def decide(conf: float, candidate: Candidate, amount_pence: int,

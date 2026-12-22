@@ -78,7 +78,9 @@ def run(bank_lines: list[BankLine], ledger_items: list[LedgerItem], cfg: Pipelin
     log.info("stage 2: %d candidates (%d unsure), %d lines open", len(fz), len(unsure), len(left_bank))
 
     # Bills whose cash part is matched stay open for their retention, so a release can find them.
-    open_items = left_ledger + assignment.retention_still_held(closed, bank, ledger)
+    reopened = assignment.retention_still_held(closed, bank, ledger)
+    open_items = left_ledger + reopened
+    as_matched = ledger | {i.id: i for i in reopened}
     groups: list[Candidate] = []
     for line in left_bank:
         groups += assignment.batch_payment_candidates(line, open_items, cfg.limits)
@@ -96,8 +98,15 @@ def run(bank_lines: list[BankLine], ledger_items: list[LedgerItem], cfg: Pipelin
         if status == ProposalStatus.NO_MATCH:
             continue
         proposals.append(Proposal(id=f"{run_id}-{len(proposals):05d}", candidate=c, confidence=conf,
-                                  status=status, reason=c.explanation, links=_links(c, bank, ledger)))
+                                  status=status, reason=c.explanation, links=_links(c, bank, as_matched)))
         explained.update(c.bank_ids)
+
+    auto = [p for p in proposals if p.status == ProposalStatus.AUTO_MATCHED]
+    overpaid = assignment.overpaid_items([p.links for p in auto], ledger)
+    for p in auto:
+        if overpaid & set(p.candidate.ledger_ids):
+            p.status = ProposalStatus.NEEDS_REVIEW
+            p.reason += "; the automatic matches together pay more than the bill can take"
 
     unexplained = [b for b in bank_lines if b.id not in explained]
     if llm is not None:

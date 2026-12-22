@@ -28,10 +28,12 @@ The construction rules live in the expected-amount logic: CIS deductions (20%, 3
 | Synthetic stress set, seeds 201 to 203 | 419 | 78.6% (286/364) | 100% (324/324) | 100% (286/286) | 68 | n/a |
 | Synthetic, seeds 300 to 319 | 2,602 | 92.8% (2,207/2,379) | 100% (2,891/2,891) | 100% (2,207/2,207) | 154 | n/a |
 | Synthetic stress set, seeds 300 to 319 | 2,875 | 80.0% (1,977/2,470) | 100% (2,245/2,245) | 100% (1,977/1,977) | 479 | n/a |
+| Synthetic, seeds 500 to 529, 12 months | 7,744 | 91.8% (6,513/7,091) | 100% (9,125/9,125) | 100% (6,513/6,513) | 517 | n/a |
+| Synthetic stress set, seeds 500 to 529, 12 months | 8,230 | 80.8% (5,596/6,927) | 99.97% (6,065/6,067) | 99.98% (5,596/5,597) | 1,201 | n/a |
 | Synthetic, seed 11 (seen before the final rules) | 132 | 90.8% (109/120) | 100% (141/141) | 100% (109/109) | 10 | n/a |
 | **The pilot business, [quarter]: PENDING, not run** | [ ] | [ ]% | [ ]% | [ ]% | [ ] | [A] h to [B] h |
 
-Each seed is six months of data. Reproduce a row with, for example:
+Each seed is six months of data unless the row says 12 (add `--months 12`). Reproduce a row with, for example:
 
 ```powershell
 uv run python scripts/evaluate.py table --seeds 201 202 203          # add --hard for the stress set
@@ -42,7 +44,9 @@ uv run python scripts/evaluate.py table --seeds 201 202 203          # add --har
 - Auto-match rate = lines with an auto link / lines with a true match. Fees and transfers have no true match, so they are left out of the rate, but a wrongly matched fee would count against precision. None was.
 - Line accuracy = lines whose set of links is exactly right / lines with an auto link.
 - The review queue counts proposals. One line can have several.
-- **100% here does not mean 100% on real books.** The same generator made the tuning data and the test data, and the rules were written with knowledge of it. No errors in 2,263 auto-matched stress lines puts the error rate below about 0.13% *for this generator* (rule of three), and says nothing about shapes the generator does not produce.
+- **100% here does not mean 100% on real books.** The same generator made the tuning data and the test data, and the rules were written with knowledge of it. The error rates here hold for this generator only and say nothing about shapes it does not produce.
+- **The one wrong line** in seeds 500 to 529: a payment whose bill was missing from the ledger, matched to two other bills of that supplier that happened to add up to it. No rule was changed after seeing it.
+- **Wrong ledger balances cause wrong matches.** The rows above have no AmountDue in the ledger. In a test with random, often wrong, balances on 5%, 15% and 40% of bills, stress-set link precision fell to 99.6%, 99.1% and 98.0% (seeds 500 to 529; D-020).
 - The stress set adds bills missing from the ledger, identical unpaid twin bills, typos and weak references. Its damage rates are guesses.
 - **The first held-out run was not clean.** On stress seeds 100 to 119 it made 4 wrong auto-matches in 2,157 links (99.8%). Those showed two bad rules, which were fixed, and the table uses fresh seeds that were named in advance. History: D-013, D-016 and D-017 in `docs/DECISIONS.md`.
 - Tuning used seed 7 only.
@@ -102,7 +106,7 @@ A confident match closes its line and its bill. An unsure one stays open, so a l
 
 - **Read-only.** It reads bank files and Xero, and writes only to its own SQLite file and draft text files. A person applies approved matches in Xero.
 - **A person decides anything unsure.** Ties, ambiguous batches, amounts over £25,000 and every LLM suggestion go to review.
-- **No double payment.** The page refuses an approval that uses a bank line twice or pays a bill more than it can take. Known gap: the automatic stages can over-allocate a bill imported as part-paid (D-020).
+- **No double payment.** The page refuses an approval that uses a bank line twice or pays a bill more than it can take. Automatic matches are held to the same limit, and a release on a bill that owes less than its full retention goes to review (D-020).
 - **Nothing is hidden.** Lines without a proposal are listed on the review page.
 - **Drafts only.** A test checks that the chase module imports no mail or HTTP library. An invoice with any live match, even an unreviewed one, is not chased.
 - **Real data stays out of git.** It belongs in `data/private/`, which is ignored. A pre-commit hook blocks data files and text that looks like account numbers, IBANs or UTRs.

@@ -145,6 +145,8 @@ Payment entries for that second case: Dr Trade creditors 12,000; Cr Bank 10,000;
 
 ### `retention_still_held`
 - **Does:** after the £8,000 is matched, puts the bill back with £500 outstanding, so a later release can find it.
+- **Balance rule:** it reopens for min(retention, balance - cash). Example without CIS: retention 50,000, cash 950,000. Balance 1,000,000 reopens for 50,000. Balance 970,000 reopens for 20,000, which is less than the retention, so the release goes to review. Balance 950,000 does not reopen.
+- **Follow-up:** *Why review and not auto-match the 20,000?* `balance_in_doubt`: either part was released earlier or the balance is wrong, and the data cannot say which.
 
 ### `flag_conflicts`
 - **Does:** each search only knows its own answer is unique. This checks across searches: if two candidates claim one line or one bill, none of them is unique.
@@ -156,7 +158,7 @@ Payment entries for that second case: Dr Trade creditors 12,000; Cr Bank 10,000;
 - **Does:** the most a bill can be paid in total. The review page uses it to refuse an approval; the matching stages do not.
 - **Example (section 1):** after 800,000 is matched the limit is 1,000,000 - 150,000 = 850,000, plus 2p. The 50,000 release fits. A second 50,000 does not, although the gross is not reached: the missing 150,000 belongs to HMRC.
 - **Why a single payment may reach the gross:** people forget the deduction, and that bank line still belongs to that bill.
-- **Follow-up:** *Can the pipeline over-allocate by itself?* Not on the synthetic sets, where a test checks it. It can on a part-paid bill, because reopening for retention ignores AmountDue. That gap is known and has a failing test (D-020).
+- **Follow-up:** *Can the pipeline over-allocate by itself?* It could, on a part-paid bill (D-020). Now `retention_still_held` respects the balance, and `overpaid_items` checks all automatic matches at the end and sends any overpaid bill to review.
 
 ## 7. `confidence.py`: how sure, and what to do
 
@@ -235,5 +237,5 @@ Use the synthetic figures only with the word "synthetic".
 **Three to prepare for especially:**
 
 - ***Did you write this?*** Say what is true. For example: "Claude wrote the first version of the core. I then rewrote these functions myself against the tests, and I can go through any of them." Say it only once it is true, and name the functions.
-- ***100% precision?*** "On synthetic data, which is the easy case. The first held-out run on the stress set made 4 wrong links in 2,157. They exposed two bad rules. I would expect errors on real books."
+- ***100% precision?*** "On synthetic data, which is the easy case, and not even always there. The first held-out stress run made 4 wrong links in 2,157, which exposed two bad rules. A later one made 2 in 6,067: the bill was missing and two others happened to add up. I would expect more errors on real books."
 - ***Tell me about a bug.*** Two retained bills were identical, one paid and one not. The release was matched to the unpaid one, because the sum was right. The fix was a fact about the business: you cannot release retention on a bill you have not paid (D-016).

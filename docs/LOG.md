@@ -61,3 +61,15 @@ Numbers: README seed tables rerun, unchanged. Command: `uv run python scripts/ev
 Decisions: D-020
 Blocked / next:
 - Rafael: decide whether to fix the D-020 gap before any import that fills AmountDue (Xero does).
+
+## 2026-12-22: part-paid bills can no longer be over-allocated
+Time: not measured (written by Claude)
+Milestone: M6
+Done:
+- Fixed the D-020 gap. The strict xfail is now a passing test, with 14 balance cases (none, equal to gross, below gross, below the retention, zero, with CIS).
+- The invariant test also runs on copies with AmountDue filled on some bills. The first version of that copy did not catch the old fault, so it was changed until it did, before the fix was written.
+Tests: 237 passed
+Numbers: README rows for seeds 11, 201 to 203 and 300 to 319 unchanged. New rows, seeds 500 to 529, 12 months: clean 9,125/9,125 links right, stress 6,065/6,067. Command: `uv run python scripts/evaluate.py table --seeds $(500..529) --months 12` (add `--hard`).
+Decisions: D-020 (update)
+Blocked / next:
+- Wrong AmountDue values cause wrong matches on the stress set (D-020). Leave the column empty for the pilot.

@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import random
 from collections import defaultdict
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date
 
 import pytest
 from fastapi.testclient import TestClient
 
+from fernrec.match import assignment
 from fernrec.match.pipeline import run
 from fernrec.models import BankLine, Candidate, LedgerItem, LedgerKind, Link, Proposal, ProposalStatus, Stage
 from fernrec.review.app import create_app
@@ -184,7 +187,7 @@ def _datasets() -> list[SynthDataset]:
 
 def test_pipeline_and_a_careless_reviewer_never_over_allocate(open_store: Callable[..., Store]) -> None:
     refused = 0
-    for data in _datasets():
+    for data in _datasets() + [_with_balances(d) for d in _datasets()]:
         result = run(data.bank_lines, data.ledger_items)
         _assert_nothing_over_allocated(result.proposals, data.bank_lines, data.ledger_items)
         store = open_store()
@@ -199,10 +202,110 @@ def test_pipeline_and_a_careless_reviewer_never_over_allocate(open_store: Callab
     assert refused > 0  # otherwise the reviewer half of this test proves nothing
 
 
-@pytest.mark.xfail(strict=True, reason="known gap, D-020: reopening for retention ignores a lower AmountDue")
-def test_pipeline_respects_a_part_paid_balance() -> None:
-    """9,500.00 is owed, but 9,500.00 cash and a 500.00 release are both auto-matched."""
+# ---- bills imported with a balance (AmountDue) ----------------------------------------------
+
+def _outcome(due: int | None, *payments: int, cis: bool = False) -> list[tuple[int, str]]:
+    """(amount, status) per proposal for a 10,000.00 bill with 5% retention. Cash is 9,500.00, or
+    8,000.00 with CIS. The first payment quotes the invoice and later ones only say RETENTION."""
+    item = bill(retention_bp=500, due=due, cis_bp=2000 if cis else None, materials=250_000 if cis else 0)
+    lines = [BankLine(f"B{n}", "A", date(2026, 5, 20) if n == 0 else date(2026, 9, 20), -pence,
+                      "HARROW TIMBER HT-00123" if n == 0 else "HARROW TIMBER RETENTION")
+             for n, pence in enumerate(payments)]
+    result = run(lines, [item])
+    _assert_nothing_over_allocated(result.proposals, lines, [item])
+    for p in result.proposals:  # what is offered to a person must be possible too
+        assert sum(link.amount_pence for link in p.links) <= item.outstanding_pence
+    return [(sum(link.amount_pence for link in p.links), p.status.value) for p in result.proposals]
+
+
+@pytest.mark.parametrize(("due", "cis", "payments", "expected"), [
+    # equal to gross: the same as no balance at all
+    (None, False, (950_000, 50_000), [(950_000, "auto_matched"), (50_000, "auto_matched")]),
+    (1_000_000, False, (950_000, 50_000), [(950_000, "auto_matched"), (50_000, "auto_matched")]),
+    # below gross: nothing is left after the cash, so the release has nowhere to go
+    (950_000, False, (950_000, 50_000), [(950_000, "auto_matched")]),
+    # below gross: 200.00 is left, so part of the retention is already settled. A person looks.
+    (970_000, False, (950_000, 20_000), [(950_000, "auto_matched"), (20_000, "needs_review")]),
+    (970_000, False, (950_000, 50_000), [(950_000, "auto_matched")]),
+    # below gross, cash part paid earlier: the usual cash no longer fits
+    (600_000, False, (950_000,), []),
+    # only the retention is left
+    (50_000, False, (50_000,), [(50_000, "auto_matched")]),
+    # below the retention, with and without the invoice number. It is offered twice, as a plain
+    # payment (stage 2) and as a release (stage 3). Approving one closes the other.
+    (30_000, False, (30_000,), [(30_000, "needs_review")] * 2),
+    (30_000, False, (50_000,), []),
+    # zero: nothing is owed
+    (0, False, (950_000, 50_000), []),
+    # with CIS: 150,000 goes to HMRC, so 850,000 covers cash and retention
+    (1_000_000, True, (800_000, 50_000), [(800_000, "auto_matched"), (50_000, "auto_matched")]),
+    (850_000, True, (800_000, 50_000), [(800_000, "auto_matched"), (50_000, "auto_matched")]),
+    (800_000, True, (800_000, 50_000), [(800_000, "auto_matched")]),
+    (820_000, True, (800_000, 20_000), [(800_000, "auto_matched"), (20_000, "needs_review")]),
+])
+def test_part_paid_balances(due: int | None, cis: bool, payments: tuple[int, ...],
+                            expected: list[tuple[int, str]]) -> None:
+    assert _outcome(due, *payments, cis=cis) == expected
+
+
+def test_balance_below_the_retention_blocks_every_automatic_route() -> None:
+    """300.00 is left of a 500.00 retention. Instalments and batches may not auto-match it either."""
+    short, other = bill("L1", retention_bp=500, due=30_000), bill("L2", net=70_000)
+    pair = [BankLine(f"B{n}", "A", date(2026, 5, 20), -p, "HARROW TIMBER") for n, p in enumerate((10_000, 20_000))]
+    batch = [BankLine("B9", "A", date(2026, 5, 20), -100_000, "HARROW TIMBER")]
+    assert not [p for p in run(pair, [short]).proposals if p.status == AUTO]
+    assert not [p for p in run(batch, [short, other]).proposals if p.status == AUTO]
+
+
+def test_release_over_a_short_and_a_full_bill_is_split_correctly() -> None:
+    items = [bill("L1", retention_bp=500, due=970_000),
+             replace(bill("L2", retention_bp=500), number="HT-00124", issue_date=date(2026, 5, 2))]
+    lines = [BankLine("B1", "A", date(2026, 5, 20), -950_000, "HARROW TIMBER HT-00123"),
+             BankLine("B2", "A", date(2026, 5, 21), -950_000, "HARROW TIMBER HT-00124"),
+             BankLine("B3", "A", date(2026, 9, 20), -70_000, "HARROW TIMBER RETENTION")]
+    release = [p for p in run(lines, items).proposals if p.candidate.bank_ids == ("B3",)]
+    assert [(p.status, {link.ledger_id: link.amount_pence for link in p.links}) for p in release] == \
+        [(REVIEW, {"L1": 20_000, "L2": 50_000})]
+
+
+def test_last_guard_sends_an_overpaid_bill_to_review(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Put the old bug back: the pipeline's final check must still catch it."""
+    monkeypatch.setattr(assignment, "retention_still_held",
+                        lambda settled, bank, ledger: [replace(i, amount_due_pence=50_000) for i in ledger.values()])
     items = [bill(retention_bp=500, due=950_000)]
     lines = [BankLine("B1", "A", date(2026, 5, 20), -950_000, "HARROW TIMBER HT-00123"),
              BankLine("B2", "A", date(2026, 9, 20), -50_000, "HARROW TIMBER RETENTION")]
-    _assert_nothing_over_allocated(run(lines, items).proposals, lines, items)
+    proposals = run(lines, items).proposals
+    assert [p.status for p in proposals] == [REVIEW, REVIEW]
+    assert all("more than the bill can take" in p.reason for p in proposals)
+
+
+def _with_balances(data: SynthDataset, share: float = 0.1) -> SynthDataset:
+    """A copy in which some bills carry an AmountDue, right or wrong. The generator never fills it.
+    The share is small because one odd balance is enough to spoil a release over many bills, and
+    a release that is spoiled anyway cannot show an over-allocation."""
+    rng = random.Random(f"balances-{data.config.seed}")
+    items = []
+    for i in data.ledger_items:
+        if i.kind == LedgerKind.BILL and rng.random() < share:
+            held = i.net_pence * i.retention_rate_bp // 10_000
+            cash = i.gross_pence - (i.net_pence - i.cis_materials_pence) * (i.cis_rate_bp or 0) // 10_000 - held
+            due = rng.choice([i.gross_pence, cash + held, cash, cash + held // 3, held, held // 2, 0,
+                              rng.randint(0, i.gross_pence)])
+            i = replace(i, amount_due_pence=due)
+        items.append(i)
+    return replace(data, ledger_items=items)
+
+
+def test_no_automatic_release_on_a_doubtful_balance() -> None:
+    """Checked from the data: an automatic release takes the full retention or nothing."""
+    releases = 0
+    for data in map(_with_balances, _datasets()):
+        items = {i.id: i for i in data.ledger_items}
+        for p in run(data.bank_lines, data.ledger_items).proposals:
+            if p.status == AUTO and p.candidate.features.get("retention"):
+                for link in p.links:
+                    i = items[link.ledger_id]
+                    assert abs(link.amount_pence - i.net_pence * i.retention_rate_bp / 10_000) <= 1
+                    releases += 1
+    assert releases > 0

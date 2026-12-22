@@ -9,6 +9,7 @@ The score is a weighted sum of those four. candidate_pairs then adds two feature
 the other pairs to be known, and that the confidence model reads but the score does not:
   margin        score minus the best rival's score (same line or same item)
   ref_conflict  1.0 if the bank text quotes a different invoice of the same supplier
+and, only when it applies, balance_in_doubt: the ledger balance is below the full retention.
 
 The score ranks candidates. It is not a probability: confidence.py turns it into one.
 """
@@ -22,7 +23,7 @@ from functools import lru_cache
 
 from rapidfuzz import fuzz
 
-from fernrec.match.expected import expected_amounts
+from fernrec.match.expected import balance_in_doubt, expected_amounts
 from fernrec.match.normalise import bank_text, extract_reference_tokens, item_references, normalise_name
 from fernrec.models import BankLine, Candidate, LedgerItem, Stage
 
@@ -225,6 +226,9 @@ def candidate_pairs(bank: list[BankLine], ledger: list[LedgerItem], cfg: FuzzyCo
             if c.score < cfg.min_score:
                 continue
             c.features["ref_conflict"] = float(quotes_another_reference(text, item, contact_refs[item.contact_name]))
+            if balance_in_doubt(item):
+                c.features["balance_in_doubt"] = 1.0
+                c = replace(c, explanation=f"{c.explanation}; less than the full retention is owed, please check")
             scored.append(c)
 
     # Margin over the best rival, measured before top_k so that no rival is forgotten.

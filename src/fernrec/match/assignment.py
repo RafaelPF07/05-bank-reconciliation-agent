@@ -30,7 +30,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
-from fernrec.match.expected import expected_amounts, expected_cash_pence, retention_pence
+from fernrec.match.expected import (
+    balance_in_doubt,
+    expected_amounts,
+    expected_cash_pence,
+    only_retention_left,
+    retention_pence,
+)
 from fernrec.match.fuzzy import (
     NEAR_PENCE,
     FuzzyConfig,
@@ -40,7 +46,7 @@ from fernrec.match.fuzzy import (
     reference_similarity,
 )
 from fernrec.match.normalise import bank_text, item_references
-from fernrec.models import BankLine, Candidate, LedgerItem, LedgerKind, Stage
+from fernrec.models import BankLine, Candidate, LedgerItem, LedgerKind, Link, Stage
 
 log = logging.getLogger(__name__)
 
@@ -182,6 +188,11 @@ def _group_candidates(line: BankLine, items: list[LedgerItem], amounts: list[int
     return out
 
 
+def _releasable(item: LedgerItem) -> int:
+    """The retention that can still be paid: never more than is owed on the item."""
+    return min(retention_pence(item), item.outstanding_pence)
+
+
 def batch_payment_candidates(line: BankLine, open_items: list[LedgerItem],
                              limits: SubsetSearchLimits | None = None) -> list[Candidate]:
     """One bank line -> several ledger items (stage=ASSIGNMENT).
@@ -204,23 +215,28 @@ def batch_payment_candidates(line: BankLine, open_items: list[LedgerItem],
         cash_items, cash_amounts = [], []
         for i in items:
             options = expected_amounts(i)
-            if options and options[0][0] != "retention_only" and i.issue_date - pre <= line.date <= i.due_date + post:
+            if options and options[0][0] != "retention_only" and not only_retention_left(i) \
+                    and i.issue_date - pre <= line.date <= i.due_date + post:
                 cash_items.append(i)
                 cash_amounts.append(options[0][1])
         out += _group_candidates(line, cash_items, cash_amounts, retention=False, limits=limits)
 
-        held = [i for i in items if retention_pence(i) > 0
+        held = [i for i in items if _releasable(i) > 0
                 and i.issue_date <= line.date <= i.issue_date + timedelta(days=RETENTION_MAX_DAYS)]
         # Retention is only held on a bill whose cash part has been paid. If the paid bills do
         # not explain the line, the others are tried too (their payment may be in another export
-        # or still in the review queue), but that answer is never unique.
-        settled = [i for i in held if i.outstanding_pence == retention_pence(i)]
-        releases = _group_candidates(line, settled, [retention_pence(i) for i in settled],
+        # or still in the review queue), and so are bills that owe less than their retention, but
+        # that answer is never unique.
+        settled = [i for i in held if only_retention_left(i) and not balance_in_doubt(i)]
+        releases = _group_candidates(line, settled, [_releasable(i) for i in settled],
                                      retention=True, limits=limits)
         if not releases and len(settled) < len(held):
-            guesses = _group_candidates(line, held, [retention_pence(i) for i in held], retention=True, limits=limits)
+            guesses = _group_candidates(line, held, [_releasable(i) for i in held], retention=True, limits=limits)
+            doubtful = {i.id for i in held if balance_in_doubt(i)}
             releases = [replace(c, features={**c.features, "unique": 0.0}, score=c.features["name_sim"] * 0.5,
-                                explanation=c.explanation + "; includes bills with no payment found yet")
+                                explanation=c.explanation + ("; less than the full retention is owed, please check"
+                                                             if doubtful & set(c.ledger_ids) else
+                                                             "; includes bills with no payment found yet"))
                         for c in guesses]
         out += releases
     return out
@@ -241,7 +257,7 @@ def partial_payment_candidates(item: LedgerItem, open_lines: list[BankLine],
     """
     limits = limits or SubsetSearchLimits()
     options = expected_amounts(item)
-    if not options or options[0][0] == "retention_only":
+    if not options or options[0][0] == "retention_only" or only_retention_left(item):
         return []
     target = options[0][1]
     first, last = _instalment_window(item)
@@ -279,12 +295,17 @@ def retention_still_held(settled: list[Candidate], bank: dict[str, BankLine],
     Paying the cash part does not close a bill with retention: the outstanding balance drops
     to the retention, and a later release line pays that. Without this step stage 3 would
     never see those bills, because stage 1 or 2 has already used them.
+
+    A bill reopens for min(retention, balance before the payment - cash), and not at all if
+    that is zero or less. If it is less than the retention, balance_in_doubt is true for the
+    copy and its release goes to review.
     """
     out = []
     for c in settled:
         item = ledger[c.ledger_ids[0]]
-        held = retention_pence(item)
-        if held > 0 and abs(bank[c.bank_ids[0]].amount_pence) == expected_cash_pence(item):
+        cash = expected_cash_pence(item)
+        held = min(retention_pence(item), item.outstanding_pence - cash)
+        if held > 0 and abs(bank[c.bank_ids[0]].amount_pence) == cash:
             out.append(replace(item, amount_due_pence=held))
     return out
 
@@ -314,16 +335,17 @@ def flag_conflicts(candidates: list[Candidate], rivals: Sequence[Candidate] = ()
 
 def allocate_pence(line_amount_pence: int, items: Sequence[LedgerItem]) -> list[int]:
     """How much of one bank line goes to each of several items: the retentions if those add up
-    to the line, otherwise the usual cash amounts."""
-    held = [retention_pence(i) for i in items]
+    to the line, otherwise the usual cash amounts. Items must carry the balance they had when
+    the line was matched (the reopened copies for a release)."""
+    held = [_releasable(i) for i in items]
     if sum(held) == abs(line_amount_pence):
         return held
     return [expected_amounts(i)[0][1] if expected_amounts(i) else 0 for i in items]
 
 
 def capacity_pence(item: LedgerItem, already_pence: int = 0) -> int:
-    """The most that bank lines may pay towards one item in total. A check on approvals; the
-    matching stages do not use it.
+    """The most that bank lines may pay towards one item in total. Used to check approvals
+    and, through overpaid_items, automatic matches.
 
     Everything except the CIS deduction, which goes to HMRC: cash plus retention. A single
     payment with nothing before it may reach the full balance, because people do forget the
@@ -335,3 +357,17 @@ def capacity_pence(item: LedgerItem, already_pence: int = 0) -> int:
         most = min(most, expected_cash_pence(item, include_retention=False))
     slack = NEAR_PENCE if item.currency == "GBP" else int(most * FuzzyConfig().fx_tolerance)
     return most + slack
+
+
+def overpaid_items(payments: Sequence[Sequence[Link]], ledger: dict[str, LedgerItem]) -> set[str]:
+    """Ids of items that a set of matches would pay more than they can take, one inner sequence
+    of links per match. The stages should never cause this. It is the last guard before money
+    is allocated without a person."""
+    paid: dict[str, list[int]] = defaultdict(list)
+    for links in payments:
+        per_item: dict[str, int] = defaultdict(int)
+        for link in links:
+            per_item[link.ledger_id] += link.amount_pence
+        for lid, pence in per_item.items():
+            paid[lid].append(pence)
+    return {lid for lid, parts in paid.items() if sum(parts) > capacity_pence(ledger[lid], sum(parts[1:]))}

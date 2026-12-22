@@ -75,3 +75,17 @@ def expected_amounts(item: LedgerItem) -> list[tuple[str, int]]:
             seen.add(pence)
             out.append((label, pence))
     return out
+
+
+def only_retention_left(item: LedgerItem) -> bool:
+    """True if what is still owed is no more than the retention, so the cash part is settled."""
+    return 0 < item.outstanding_pence <= retention_pence(item)
+
+
+def balance_in_doubt(item: LedgerItem) -> bool:
+    """True if less than the full retention is owed: some of it seems to be settled already.
+
+    Half may have been released, or the balance may be wrong. We cannot tell which, so a
+    payment of such an item is never matched automatically (DECISIONS.md D-020).
+    """
+    return only_retention_left(item) and item.outstanding_pence < retention_pence(item)

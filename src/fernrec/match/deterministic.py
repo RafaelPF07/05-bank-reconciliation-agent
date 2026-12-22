@@ -18,7 +18,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import timedelta
 
-from fernrec.match.expected import expected_amounts
+from fernrec.match.expected import balance_in_doubt, expected_amounts
 from fernrec.match.normalise import bank_text, extract_reference_tokens, item_references
 from fernrec.models import BankLine, Candidate, Direction, LedgerItem, Stage
 
@@ -49,6 +49,8 @@ def match_deterministic(bank: list[BankLine], ledger: list[LedgerItem],
 
     index: dict[tuple[Direction, int], list[tuple[LedgerItem, str]]] = defaultdict(list)
     for item in ledger:
+        if balance_in_doubt(item):
+            continue  # stage 2 offers it to a person
         for label, pence in expected_amounts(item):
             index[item.direction, pence].append((item, label))
 

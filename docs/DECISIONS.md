@@ -147,7 +147,7 @@ Decision: `invoice_to_ledger_item` stores no outstanding balance when AmountDue 
 Consequences: A part-paid bill whose first instalment is in the bank file will not match that instalment on amount. For a historical test, leave the AmountDue column of the ledger CSV empty.
 
 ## D-020: An approval cannot pay a bill more than it can take (2026-12-22)
-Status: accepted. One known gap in the pipeline is left open for Rafael to decide.
+Status: accepted, extended the same day
 Context: The review page refused to use a bank line twice, but accepted two full payments of one bill.
 Decision: Approving returns 409 if the money already matched to a bill (auto or approved) plus this proposal exceeds `assignment.capacity_pence`:
 - the outstanding balance for a single payment, so a CIS bill paid in full by mistake can still be approved;
@@ -158,4 +158,16 @@ Measured: on seeds 7, 11, 23, 42, 100 to 119, 201 to 203 and 300 to 319, clean a
 Consequences:
 - An overpayment of more than 2p on a GBP bill can only be rejected in the page, and must be handled in the accounts.
 - A CIS bill paid without deduction in several instalments is refused after gross minus CIS.
-- **Known gap.** The pipeline itself can over-allocate a bill whose AmountDue is set below cash plus retention. Example: £10,000 bill, 5% retention, £9,500 due. A £9,500 payment and a £500 release are both auto-matched. `retention_still_held` reopens the bill for its full retention without looking at AmountDue. The synthetic ledgers leave AmountDue empty, so no reported figure is affected. The fix is a matching change (reopen for no more than AmountDue minus the cash), so it was not made. A strict xfail test in `tests/test_over_allocation.py` records it. Until then, leave AmountDue empty in the ledger CSV.
+
+Update, same day: the pipeline had the same fault, now fixed.
+Problem: £10,000 bill, 5% retention, £9,500 due. A £9,500 payment and a £500 release were both auto-matched, because the bill reopened for its full retention whatever its balance.
+Decision (the one matching rule changed since D-017; thresholds unchanged):
+- A bill reopens for min(retention, balance - cash), and not at all if that is zero or less.
+- If less than the full retention is owed, some of it seems to be settled already. Such a bill is never auto-matched, by any stage. It is offered for review.
+- `overpaid_items` is a last guard: if automatic matches together exceed a bill's capacity, all of them go to review. It never fired in the 180 sets below. A test puts the old fault back to prove that it works.
+Measured:
+- With no AmountDue, nothing moved. All proposals on 49 seed and length combinations, clean and stress, are identical before and after, including confidence and links.
+- With AmountDue filled on some bills by the test helper `_with_balances` (seeds 500 to 529, 12 months, clean and stress, 5%, 15% and 40% of bills): 0 over-allocations in 180 sets.
+- In those sets 173 of 37,500 auto links were wrong, all on the stress set: 25/5,913, 48/5,569 and 100/4,964. The code before this fix made the same 173. When the paid bill's balance is wrong, its usual amount is ruled out, and an identical unpaid twin then looks like the only match.
+- With no balances, the same seeds gave 9,125/9,125 links right (clean) and 6,065/6,067 (stress). The two wrong links are one accidental batch of two bills, the risk named in D-017. No rule was changed because of it. Seeds 500 to 529 are now seen.
+Consequences: AmountDue is trusted when it is present, so a wrong balance is worse than none. Leave it empty in the ledger CSV.
