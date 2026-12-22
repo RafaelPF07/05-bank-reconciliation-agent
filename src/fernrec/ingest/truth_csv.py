@@ -10,7 +10,7 @@ from __future__ import annotations
 import csv
 from pathlib import Path
 
-from fernrec.models import GroundTruth
+from fernrec.models import BankLine, GroundTruth
 
 
 def parse_truth_csv(path: Path) -> GroundTruth:
@@ -32,3 +32,18 @@ def parse_truth_csv(path: Path) -> GroundTruth:
     if both:
         raise ValueError(f"labelled both matched and unmatched: {sorted(both)[:5]}")
     return truth
+
+
+def write_label_sheet(lines: list[BankLine], path: Path) -> int:
+    """An empty label sheet: one row per bank line, to fill in by hand. Extra columns are
+    ignored when it is read back. It never contains fernrec's own guesses, because a person
+    who sees the answer first tends to agree with it. An existing file is never overwritten."""
+    with path.open("x", encoding="utf-8-sig", newline="") as f:
+        out = csv.writer(f)
+        out.writerow(["bank_id", "ledger_id", "scenario", "unmatched_reason", "date", "amount", "description"])
+        for b in sorted(lines, key=lambda b: (b.date, b.id)):
+            pence = abs(b.amount_pence)
+            sign = "-" if b.amount_pence < 0 else ""
+            out.writerow([b.id, "", "", "", b.date.isoformat(), f"{sign}{pence // 100}.{pence % 100:02d}",
+                          b.description])
+    return len(lines)

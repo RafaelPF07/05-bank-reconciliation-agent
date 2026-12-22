@@ -86,3 +86,20 @@ def test_truth_csv_rejects_contradictions(tmp_path: Path) -> None:
     path.write_text("bank_id,ledger_id,scenario,unmatched_reason\nB1,,,\n", encoding="utf-8")
     with pytest.raises(ValueError, match="row 2"):
         parse_truth_csv(path)
+
+
+def test_label_sheet_round_trip(tmp_path: Path) -> None:
+    from fernrec.ingest.truth_csv import parse_truth_csv, write_label_sheet
+    from fernrec.synth import SynthConfig, generate
+
+    lines = generate(SynthConfig(seed=7)).bank_lines[:2]
+    sheet = tmp_path / "labels.csv"
+    assert write_label_sheet(lines, sheet) == 2
+    with pytest.raises(ValueError, match="needs a ledger_id"):  # an unfilled sheet cannot be scored
+        parse_truth_csv(sheet)
+    with pytest.raises(FileExistsError):  # a second call must not wipe labelling work
+        write_label_sheet(lines, sheet)
+    text = sheet.read_text(encoding="utf-8-sig").replace(",,,,", ",L1,exact,,", 1).replace(",,,,", ",,,bank_fee,", 1)
+    sheet.write_text(text, encoding="utf-8-sig")
+    truth = parse_truth_csv(sheet)
+    assert len(truth.links) == 1 and len(truth.expected_unmatched) == 1

@@ -6,6 +6,7 @@ Commands
   match     run the pipeline on what is in the store and save proposals
   review    start the review UI on http://127.0.0.1:8765
   chase     write chase-email drafts for overdue sales invoices (never sends)
+  labels    empty sheet for labelling the stored bank lines by hand
   xero      copy invoices from a Xero organisation into the store (read-only)
   report    metrics for the stored run and decisions, against a truth or label file
   eval      run the pipeline on a synthetic seed and print the metrics report
@@ -133,6 +134,14 @@ def _cmd_report(a: argparse.Namespace) -> None:
     print(render_markdown(m, a.title))
 
 
+def _cmd_labels(a: argparse.Namespace) -> None:
+    from fernrec.ingest.truth_csv import write_label_sheet
+    from fernrec.store import Store
+
+    n = write_label_sheet(Store(a.db or load_settings().db_path).bank_lines(), Path(a.out))
+    print(f"{n} bank lines to label in {a.out}")
+
+
 def _cmd_xero(a: argparse.Namespace) -> None:
     import httpx
 
@@ -201,6 +210,11 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--title", default="Stored run")
     p.add_argument("--db")
     p.set_defaults(fn=_cmd_report)
+
+    p = sub.add_parser("labels", help="write an empty sheet for labelling bank lines by hand")
+    p.add_argument("--out", required=True)
+    p.add_argument("--db")
+    p.set_defaults(fn=_cmd_labels)
 
     p = sub.add_parser("xero", help="copy invoices from Xero into the store (read-only)")
     p.add_argument("--organisation", required=True, help="exact name, e.g. \"Demo Company (UK)\"")
