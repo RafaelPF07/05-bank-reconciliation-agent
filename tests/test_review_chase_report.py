@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 
@@ -57,6 +58,14 @@ def test_chase_only_unpaid_unblocked_sales_invoices(ds: SynthDataset, tmp_path: 
     d = out[0]
     assert d.subject and "$" not in d.body and d.stage == "final"
     assert write_drafts(out, tmp_path)[0].read_text(encoding="utf-8").startswith("Subject: ")
+
+
+def test_chase_never_asks_for_retention(ds: SynthDataset) -> None:
+    base = next(i for i in ds.ledger_items if i.kind == LedgerKind.SALES_INVOICE)
+    item = replace(base, net_pence=1_000_000, vat_pence=200_000, gross_pence=1_200_000, retention_rate_bp=500)
+    today = item.due_date + timedelta(days=60)
+    assert "£11,500.00" in draft_chases([item], [], today)[0].body  # 12,000 less 5% of 10,000
+    assert draft_chases([replace(item, amount_due_pence=50_000)], [], today) == []
 
 
 def test_chase_module_cannot_send_email() -> None:

@@ -9,9 +9,10 @@
   h1 { font-size: 1.3rem; }
   .counts span { margin-right: 1rem; font-size: .9rem; }
   .card { background: #fff; border: 1px solid #ddd; border-radius: 6px; padding: 1rem; margin: 1rem 0; }
-  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  .cols { display: grid; align-items: start; grid-template-columns: 4fr 5fr; gap: 1rem; }
   table { border-collapse: collapse; width: 100%; font-size: .85rem; }
   td, th { text-align: left; padding: .2rem .4rem; border-bottom: 1px solid #eee; }
+  .nw { white-space: nowrap; }
   .num { text-align: right; font-variant-numeric: tabular-nums; }
   .meta { font-size: .85rem; color: #555; }
   button { padding: .4rem 1rem; margin-right: .5rem; cursor: pointer; }
@@ -28,16 +29,16 @@
 {% if not rows %}<p>Nothing to review.</p>{% endif %}
 {% for r in rows %}
 <div class="card" data-opened="">
-  <div class="meta">{{ r.p.id }} · stage {{ r.p.candidate.stage.value }} · confidence {{ "%.2f"|format(r.p.confidence) }}</div>
+  <div class="meta">{{ r.p.id }} · stage {{ r.p.candidate.stage.value }} · confidence {{ "%.3f"|format(r.p.confidence) }}</div>
   <p>{{ r.p.reason or r.p.candidate.explanation or "(no reason given)" }}</p>
   <div class="cols">
     <table>
       <tr><th>Bank date</th><th>Description</th><th class="num">Amount</th></tr>
-      {% for b in r.bank %}<tr><td>{{ b.date }}</td><td>{{ b.description }}</td><td class="num">{{ b.amount_pence|money }}</td></tr>{% endfor %}
+      {% for b in r.bank %}<tr><td class="nw">{{ b.date }}</td><td>{{ b.description }}</td><td class="num">{{ b.amount_pence|money }}</td></tr>{% endfor %}
     </table>
     <table>
-      <tr><th>Contact</th><th>Number</th><th>Due</th><th class="num">Gross</th></tr>
-      {% for i in r.ledger %}<tr><td>{{ i.contact_name }}</td><td>{{ i.number }}</td><td>{{ i.due_date }}</td><td class="num">{{ i.gross_pence|money }}</td></tr>{% endfor %}
+      <tr><th>Contact</th><th>Number</th><th>Due</th><th class="num">Gross</th><th class="num">Paid here</th></tr>
+      {% for i in r.ledger %}<tr><td>{{ i.contact_name }}</td><td class="nw">{{ i.number }}</td><td class="nw">{{ i.due_date }}</td><td class="num">{{ i.gross_pence|money }}</td><td class="num">{{ r.allocated.get(i.id, 0)|money }}</td></tr>{% endfor %}
     </table>
   </div>
   <form method="post" action="/proposals/{{ r.p.id }}/approve" style="display:inline"><button class="ok">Approve</button></form>
@@ -50,7 +51,7 @@
 <div class="card">
   <table>
     <tr><th>Bank date</th><th>Description</th><th class="num">Amount</th></tr>
-    {% for b in unexplained %}<tr><td>{{ b.date }}</td><td>{{ b.description }}</td><td class="num">{{ b.amount_pence|money }}</td></tr>{% endfor %}
+    {% for b in unexplained %}<tr><td class="nw">{{ b.date }}</td><td>{{ b.description }}</td><td class="num">{{ b.amount_pence|money }}</td></tr>{% endfor %}
   </table>
 </div>
 {% endif %}

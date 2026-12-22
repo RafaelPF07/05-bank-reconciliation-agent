@@ -13,7 +13,7 @@ Definitions (pair level: a "link" is one (bank_id, ledger_id) pair):
   human agreement = approved / (approved + rejected) for reviewed proposals
   time saved    = correct auto lines x manual_seconds_per_line
                   - proposals sent to review x mean measured review seconds
-                  (None until at least one review has been timed)
+                  (None until enough reviews have been timed)
 State the time-saved assumptions next to the number, every time.
 """
 
@@ -58,8 +58,12 @@ def _ratio(part: int, whole: int) -> float:
 
 
 def compute_metrics(proposals: list[Proposal], truth: GroundTruth, decisions: list[Decision],
-                    n_bank_lines: int, manual_seconds_per_line: float = 90.0) -> Metrics:
-    """Fill a Metrics object, including the same measures per truth.scenario."""
+                    n_bank_lines: int, manual_seconds_per_line: float = 90.0,
+                    min_timed_reviews: int = 10) -> Metrics:
+    """Fill a Metrics object, including the same measures per truth.scenario.
+
+    Time saved stays None below min_timed_reviews: one quick click is not a measurement.
+    """
     auto = [p for p in proposals if p.status == ProposalStatus.AUTO_MATCHED]
     auto_links = {(link.bank_id, link.ledger_id) for p in auto for link in p.links}
     precision, recall = precision_recall(auto_links, truth.links)
@@ -84,7 +88,7 @@ def compute_metrics(proposals: list[Proposal], truth: GroundTruth, decisions: li
     human_agreement = approved / len(final) if final else None
     timed = [d.seconds_spent for d in final.values() if d.seconds_spent is not None]
     minutes_saved = None
-    if timed:
+    if timed and len(timed) >= min_timed_reviews:
         saved = len(correct_lines) * manual_seconds_per_line
         spent = len(sent_to_review) * sum(timed) / len(timed)
         minutes_saved = (saved - spent) / 60
@@ -128,7 +132,7 @@ def compute_metrics(proposals: list[Proposal], truth: GroundTruth, decisions: li
     if not auto_links:
         notes.append("Nothing was auto-matched, so precision is 100% by convention, not by merit.")
     if minutes_saved is None:
-        notes.append("Time saved is not reported: no review has been timed.")
+        notes.append(f"Time saved is not reported: {len(timed)} timed reviews, at least {min_timed_reviews} needed.")
     else:
         notes.append(f"Time saved assumes {manual_seconds_per_line:g} s per line by hand and uses the mean of "
                      f"{len(timed)} measured review times for all {len(sent_to_review)} reviewed proposals.")

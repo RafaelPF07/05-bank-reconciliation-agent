@@ -7,7 +7,8 @@ copy into their mail client. Reason: a chase email to a customer who has already
 
 Before drafting, an invoice must be (a) a SALES_INVOICE, (b) past due by the stage's
 threshold, (c) not linked by any AUTO_MATCHED or APPROVED proposal, and (d) not linked by
-any NEEDS_REVIEW proposal (an unreviewed match might be the payment).
+any NEEDS_REVIEW proposal (an unreviewed match might be the payment). The amount asked for
+leaves out any retention, and an invoice with only retention outstanding is not chased.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from datetime import date
 from pathlib import Path
 from string import Template
 
+from fernrec.match.expected import expected_amounts
 from fernrec.models import LedgerItem, LedgerKind, Proposal, ProposalStatus
 from fernrec.money import format_pence
 
@@ -55,12 +57,16 @@ def draft_chases(items: list[LedgerItem], proposals: list[Proposal], today: date
     for item in items:
         if item.kind != LedgerKind.SALES_INVOICE or item.id in blocked:
             continue
+        # Never ask for retention: the client may hold it until it is released.
+        owed = expected_amounts(item)[0] if expected_amounts(item) else ("nothing", 0)
+        if owed[0] in ("retention_only", "nothing"):
+            continue
         days = (today - item.due_date).days
         stage = stage_for(days)
         if stage is None:
             continue
         text = _template(stage).substitute(
-            contact=item.contact_name, number=item.number, amount=format_pence(item.outstanding_pence),
+            contact=item.contact_name, number=item.number, amount=format_pence(owed[1]),
             due=item.due_date.strftime("%d %B %Y"), days=days, sender=sender_name, company=company,
             reference=item.reference or item.number)
         subject, _, body = text.partition("\n\n")

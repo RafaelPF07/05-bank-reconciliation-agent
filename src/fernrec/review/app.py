@@ -37,7 +37,10 @@ def create_app(store: Store, reviewer: str = "rafael") -> FastAPI:
         ledger = {i.id: i for i in store.ledger_items()}
         rows = []
         for p in store.proposals(ProposalStatus.NEEDS_REVIEW):
-            rows.append({"p": p,
+            allocated: dict[str, int] = {}
+            for link in p.links:
+                allocated[link.ledger_id] = allocated.get(link.ledger_id, 0) + link.amount_pence
+            rows.append({"p": p, "allocated": allocated,
                          "bank": [bank[b] for b in p.candidate.bank_ids if b in bank],
                          "ledger": [ledger[x] for x in p.candidate.ledger_ids if x in ledger]})
         counts = {s.value: len(store.proposals(s)) for s in ProposalStatus}

@@ -341,7 +341,8 @@ def test_metrics_with_errors_reviews_and_timing() -> None:
              _auto("p4", "B3", "L4", status=ProposalStatus.APPROVED),
              _auto("p5", "B3", "L7", status=ProposalStatus.REJECTED)]
     decisions = [Decision("p4", True, "r", "t1", seconds_spent=20), Decision("p5", False, "r", "t2", seconds_spent=10)]
-    m = compute_metrics(props, truth, decisions, n_bank_lines=5, manual_seconds_per_line=60)
+    assert compute_metrics(props, truth, decisions, 5).minutes_saved is None  # two timings prove nothing
+    m = compute_metrics(props, truth, decisions, n_bank_lines=5, manual_seconds_per_line=60, min_timed_reviews=2)
     assert m.auto_precision == pytest.approx(2 / 4)  # L1 and L2 right, L9 and the fee's L8 wrong
     assert m.auto_recall == pytest.approx(2 / 5)
     assert m.auto_match_rate == pytest.approx(2 / 4)  # B1, B2 of the four matchable lines
