@@ -302,6 +302,30 @@ def test_unsure_stage2_guess_does_not_hide_a_rival_from_stage3() -> None:
     assert (("B1", "B2"), ("L1",)) in offered  # the right answer is in the queue
 
 
+def test_unfinished_search_is_never_unique(caplog: pytest.LogCaptureFixture) -> None:
+    items = [bill(f"L{k:02d}", 10_000 + 7 * k * k) for k in range(20)]
+    line = paid("B1", -(items[0].gross_pence + items[1].gross_pence))
+    cands = assignment.batch_payment_candidates(line, items, assignment.SubsetSearchLimits(max_nodes=5))
+    assert cands and all(c.features["unique"] == 0.0 for c in cands)  # found, but the search gave up
+    assert "stopped at 5 nodes" in caplog.text
+
+
+def test_bill_with_only_retention_left_takes_no_instalments() -> None:
+    assert assignment.partial_payment_candidates(_paid_up("L1", 1_000_000, 0), [paid("B1", -20_000)]) == []
+
+
+def test_llm_answers_only_ever_go_to_review() -> None:
+    def confident_llm(line: BankLine, items: list[LedgerItem]) -> Candidate | None:
+        if line.id == "B2":
+            return None
+        return Candidate((line.id,), (items[0].id,), Stage.LLM, {"llm_confidence": 1.0}, 1.0, "sure")
+
+    lines = [paid("B1", -7_000, "UNKNOWN PAYEE"), paid("B2", -12, "SERVICE CHARGES")]
+    result = run(lines, [bill("L1", 5_000)], llm=confident_llm)
+    assert [(p.candidate.stage, p.status) for p in result.proposals] == [(Stage.LLM, ProposalStatus.NEEDS_REVIEW)]
+    assert [b.id for b in result.unexplained_bank] == ["B2"]
+
+
 def test_allocation_adds_up_to_the_line() -> None:
     items = [bill("L1", 1_000_000, retention_bp=500), bill("L2", 400_000, retention_bp=500)]
     assert assignment.allocate_pence(-70_000, items) == [50_000, 20_000]

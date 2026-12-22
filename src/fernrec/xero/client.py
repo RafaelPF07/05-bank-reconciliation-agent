@@ -96,6 +96,9 @@ def invoice_to_ledger_item(inv: dict[str, Any]) -> LedgerItem:
         net = gross - vat
     issue = parse_xero_date(inv.get("DateString") or inv["Date"])
     due_raw = inv.get("DueDateString") or inv.get("DueDate")
+    # A bill already marked paid has AmountDue 0. We still want the bank line that paid it, so
+    # treat it as fully open: 0 would tell the matcher that no payment is plausible.
+    due = parse_pence(str(inv["AmountDue"])) if "AmountDue" in inv and currency == "GBP" else 0
     return LedgerItem(
         id=f"X-{inv['InvoiceID']}", kind=kind, contact_name=inv.get("Contact", {}).get("Name", ""),
         number=inv.get("InvoiceNumber", "") or "", reference=inv.get("Reference", "") or "",
@@ -103,5 +106,5 @@ def invoice_to_ledger_item(inv: dict[str, Any]) -> LedgerItem:
         net_pence=net, vat_pence=vat, gross_pence=gross,
         vat_treatment=VatTreatment.STANDARD if vat else VatTreatment.NO_VAT,
         currency=currency, foreign_gross_minor=foreign,
-        amount_due_pence=parse_pence(str(inv["AmountDue"])) if "AmountDue" in inv and currency == "GBP" else None,
+        amount_due_pence=due or None,
         external_id=inv["InvoiceID"])

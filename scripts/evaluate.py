@@ -229,7 +229,7 @@ def cmd_plots(a: argparse.Namespace) -> None:
 
     # 2. Reliability diagram on the seeds given (held-out ones for the README).
     pool = [c for seed in a.seeds for hard in (False, True) for c in all_candidates(dataset(seed, a.months, hard))]
-    edges = [0.0, 0.2, 0.4, 0.6, 0.8, 0.9, 0.97, 1.0001]
+    edges = [0.0, 0.2, 0.4, 0.6, 0.8, 0.97, 1.0001]
     fig, ax = plt.subplots(figsize=(6, 5))
     ax.plot([0, 1], [0, 1], color=muted, linewidth=1, linestyle="--")
     ax.text(0.62, 0.55, "perfect calibration", color=muted, fontsize=9, rotation=38)
@@ -245,12 +245,13 @@ def cmd_plots(a: argparse.Namespace) -> None:
         xs.append(x)
         ys.append(y)
         ax.annotate(f"n = {len(members)}", (x, y), textcoords="offset points",
-                    xytext=(0, -18 if len(xs) % 2 else -32), ha="center", fontsize=9)
+                    xytext=(-8 if lo == 0.8 else 0, 9 if y < 0.1 else -18),
+                    ha="right" if lo == 0.8 else "center", fontsize=9)
     ax.plot(xs, ys, color=blue, linewidth=0, marker="o", markersize=8, clip_on=False)
     ax.set(xlim=(0, 1), ylim=(0, 1), xlabel="mean confidence in bin", ylabel="fraction of candidates exactly right")
     ax.grid(color=grid)
-    ax.set_title(f"Reliability of the confidence score\nSynthetic, clean + stress sets, seeds "
-                 f"{', '.join(map(str, a.seeds))}", loc="left", fontsize=11)
+    ax.set_title(f"Reliability of the confidence score\nSynthetic, clean + stress sets, "
+                 f"{len(a.seeds)} seeds from {min(a.seeds)} to {max(a.seeds)}", loc="left", fontsize=11)
     fig.tight_layout()
     fig.savefig(IMG / "reliability.png", dpi=150)
     brier = sum((c - k) ** 2 for c, k, _ in pool) / len(pool)

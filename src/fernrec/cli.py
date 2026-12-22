@@ -6,6 +6,7 @@ Commands
   match     run the pipeline on what is in the store and save proposals
   review    start the review UI on http://127.0.0.1:8765
   chase     write chase-email drafts for overdue sales invoices (never sends)
+  xero      copy invoices from a Xero organisation into the store (read-only)
   report    metrics for the stored run and decisions, against a truth or label file
   eval      run the pipeline on a synthetic seed and print the metrics report
 """
@@ -132,6 +133,19 @@ def _cmd_report(a: argparse.Namespace) -> None:
     print(render_markdown(m, a.title))
 
 
+def _cmd_xero(a: argparse.Namespace) -> None:
+    import httpx
+
+    from fernrec.store import Store
+    from fernrec.xero.pull import get_token, pull_invoices
+
+    s = load_settings()
+    with httpx.Client(timeout=30) as http:
+        token = get_token(http, s, input)
+        n = pull_invoices(http, token, Store(a.db or s.db_path), a.organisation)
+    print(f"stored {n} invoices and bills from {a.organisation}")
+
+
 def _cmd_eval(a: argparse.Namespace) -> None:
     from fernrec.eval.metrics import compute_metrics
     from fernrec.match.pipeline import run
@@ -187,6 +201,11 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--title", default="Stored run")
     p.add_argument("--db")
     p.set_defaults(fn=_cmd_report)
+
+    p = sub.add_parser("xero", help="copy invoices from Xero into the store (read-only)")
+    p.add_argument("--organisation", required=True, help="exact name, e.g. \"Demo Company (UK)\"")
+    p.add_argument("--db")
+    p.set_defaults(fn=_cmd_xero)
 
     p = sub.add_parser("eval", help="pipeline + metrics on a synthetic seed")
     p.add_argument("--seed", type=int, default=11)
