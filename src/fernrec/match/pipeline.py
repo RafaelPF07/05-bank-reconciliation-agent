@@ -19,7 +19,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from fernrec.match import assignment, confidence, deterministic, expected, fuzzy
+from fernrec.match import assignment, confidence, deterministic, fuzzy
 from fernrec.models import BankLine, Candidate, LedgerItem, Link, Proposal, ProposalStatus, Stage
 
 log = logging.getLogger(__name__)
@@ -46,9 +46,10 @@ def _links(c: Candidate, bank: dict[str, BankLine], ledger: dict[str, LedgerItem
     if len(c.bank_ids) == 1 and len(c.ledger_ids) == 1:
         b = bank[c.bank_ids[0]]
         return [Link(b.id, c.ledger_ids[0], abs(b.amount_pence))]
-    if len(c.bank_ids) == 1:  # one line pays several items: allocate by expected cash
+    if len(c.bank_ids) == 1:  # one line pays several items: allocation is a core rule
         b = bank[c.bank_ids[0]]
-        return [Link(b.id, lid, expected.expected_cash_pence(ledger[lid])) for lid in c.ledger_ids]
+        amounts = assignment.allocate_pence(b.amount_pence, [ledger[lid] for lid in c.ledger_ids])
+        return [Link(b.id, lid, pence) for lid, pence in zip(c.ledger_ids, amounts, strict=True)]
     # several lines pay one item: each line's full amount goes to it
     return [Link(bid, c.ledger_ids[0], abs(bank[bid].amount_pence)) for bid in c.bank_ids]
 
@@ -66,16 +67,25 @@ def run(bank_lines: list[BankLine], ledger_items: list[LedgerItem], cfg: Pipelin
 
     fz = fuzzy.one_to_one(fuzzy.candidate_pairs(s1.unmatched_bank, s1.unmatched_ledger, cfg.fuzzy))
     cands += fz
-    used_bank = {bid for c in fz for bid in c.bank_ids}
-    used_ledger = {lid for c in fz for lid in c.ledger_ids}
+    # Only a confident match closes a line and an item. An uncertain one stays open, so that
+    # stage 3 sees it as a rival instead of finding a wrong answer that merely looks unique.
+    closed = [c for c in cands if confidence.confidence(c) >= cfg.policy.auto_threshold]
+    unsure = [c for c in fz if confidence.confidence(c) < cfg.policy.auto_threshold]
+    used_bank = {bid for c in closed for bid in c.bank_ids}
+    used_ledger = {lid for c in closed for lid in c.ledger_ids}
     left_bank = [b for b in s1.unmatched_bank if b.id not in used_bank]
     left_ledger = [i for i in s1.unmatched_ledger if i.id not in used_ledger]
-    log.info("stage 2: %d candidates, %d lines left", len(fz), len(left_bank))
+    log.info("stage 2: %d candidates (%d unsure), %d lines open", len(fz), len(unsure), len(left_bank))
 
+    # Bills whose cash part is matched stay open for their retention, so a release can find them.
+    open_items = left_ledger + assignment.retention_still_held(closed, bank, ledger)
+    groups: list[Candidate] = []
     for line in left_bank:
-        cands += assignment.batch_payment_candidates(line, left_ledger, cfg.limits)
+        groups += assignment.batch_payment_candidates(line, open_items, cfg.limits)
     for item in left_ledger:
-        cands += assignment.partial_payment_candidates(item, left_bank, cfg.limits)
+        groups += assignment.partial_payment_candidates(item, left_bank, cfg.limits)
+    cands += assignment.flag_conflicts(groups, rivals=unsure)
+    log.info("stage 3: %d candidates", len(groups))
 
     proposals: list[Proposal] = []
     explained: set[str] = set()
@@ -91,9 +101,9 @@ def run(bank_lines: list[BankLine], ledger_items: list[LedgerItem], cfg: Pipelin
 
     unexplained = [b for b in bank_lines if b.id not in explained]
     if llm is not None:
-        open_items = [i for i in ledger_items if i.id not in {lid for p in proposals for lid in p.candidate.ledger_ids}]
+        unused = [i for i in ledger_items if i.id not in {lid for p in proposals for lid in p.candidate.ledger_ids}]
         for line in unexplained:
-            lc = llm(line, open_items)
+            lc = llm(line, unused)
             if lc is None:
                 continue
             lc.stage = Stage.LLM

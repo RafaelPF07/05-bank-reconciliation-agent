@@ -10,7 +10,7 @@ from fernrec.match import assignment, deterministic, fuzzy
 from fernrec.models import BankLine
 from fernrec.synth import SynthDataset
 
-pytestmark = [pytest.mark.core, pytest.mark.xfail(reason="core: not implemented yet", strict=False)]
+pytestmark = pytest.mark.core
 
 
 def _pairs(cands: list) -> set[tuple[str, str]]:
