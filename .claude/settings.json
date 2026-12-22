@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(uv sync *)",
+      "Bash(uv run pytest *)",
+      "Bash(uv run ruff *)",
+      "Bash(uv run mypy *)",
+      "Bash(uv run fernrec synth *)",
+      "Bash(uv run fernrec eval *)",
+      "Bash(uv run python scripts/check_private_data.py *)",
+      "Bash(git status)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git branch *)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(./data/private/**)",
+      "Edit(./data/private/**)",
+      "Read(./data/raw/**)",
+      "Read(./**/*.ofx)",
+      "Read(./**/*.qif)",
+      "Read(./**/*.xlsx)",
+      "Bash(git commit --no-verify *)",
+      "Bash(git push *)"
+    ],
+    "ask": [
+      "Bash(uv run fernrec match *)",
+      "Bash(uv run fernrec ingest *)",
+      "Bash(git commit *)"
+    ]
+  }
+}

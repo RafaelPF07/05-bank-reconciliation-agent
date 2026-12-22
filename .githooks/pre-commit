@@ -1,0 +1,9 @@
+#!/bin/sh
+# Blocks commits that look like they contain real bank or ledger data.
+# Installed by setup.ps1: git config core.hooksPath .githooks
+# Git for Windows runs this with its bundled sh, so it works from PowerShell too.
+if command -v uv >/dev/null 2>&1; then
+  uv run --quiet python scripts/check_private_data.py
+else
+  python scripts/check_private_data.py
+fi

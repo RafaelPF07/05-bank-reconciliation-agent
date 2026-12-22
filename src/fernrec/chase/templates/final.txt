@@ -1,0 +1,11 @@
+Subject: Final reminder: invoice $number ($amount)
+
+Dear $contact,
+
+Invoice $number (reference $reference) for $amount was due on $due and remains unpaid after $days days.
+
+Please arrange payment within 7 days or call us to agree a date. We would like to resolve this without further steps.
+
+Kind regards,
+$sender
+$company

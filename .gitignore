@@ -1,0 +1,53 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Data: real data never leaves data/private/, and nothing in data/ is committed except docs
+data/private/
+data/raw/*
+data/processed/*
+data/synthetic/*
+!data/**/.gitkeep
+!data/README.md
+*.db
+*.sqlite
+*.sqlite3
+
+# Bank and accounting exports anywhere except test fixtures
+*.ofx
+*.qfx
+*.qif
+*.xlsx
+*.xls
+*.xlsm
+!tests/fixtures/**
+
+# Xero tokens, chase drafts
+xero_token*.json
+drafts/
+
+# Notebooks: outputs can contain data; commit notebooks only after clearing outputs
+notebooks/.ipynb_checkpoints/
+
+# Claude Code personal settings
+.claude/settings.local.json
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

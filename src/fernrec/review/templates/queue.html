@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fernrec review queue</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 2rem; color: #1d1d1b; background: #fafaf7; }
+  h1 { font-size: 1.3rem; }
+  .counts span { margin-right: 1rem; font-size: .9rem; }
+  .card { background: #fff; border: 1px solid #ddd; border-radius: 6px; padding: 1rem; margin: 1rem 0; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  table { border-collapse: collapse; width: 100%; font-size: .85rem; }
+  td, th { text-align: left; padding: .2rem .4rem; border-bottom: 1px solid #eee; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .meta { font-size: .85rem; color: #555; }
+  button { padding: .4rem 1rem; margin-right: .5rem; cursor: pointer; }
+  .ok { background: #2f6b3a; color: #fff; border: 0; }
+  .no { background: #8a2a2a; color: #fff; border: 0; }
+  @media (max-width: 700px) { .cols { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<h1>Exceptions queue</h1>
+<div class="counts">
+  {% for k, v in counts.items() %}<span>{{ k }}: <b>{{ v }}</b></span>{% endfor %}
+</div>
+{% if not rows %}<p>Nothing to review.</p>{% endif %}
+{% for r in rows %}
+<div class="card" data-opened="">
+  <div class="meta">{{ r.p.id }} · stage {{ r.p.candidate.stage.value }} · confidence {{ "%.2f"|format(r.p.confidence) }}</div>
+  <p>{{ r.p.reason or r.p.candidate.explanation or "(no reason given)" }}</p>
+  <div class="cols">
+    <table>
+      <tr><th>Bank date</th><th>Description</th><th class="num">Amount</th></tr>
+      {% for b in r.bank %}<tr><td>{{ b.date }}</td><td>{{ b.description }}</td><td class="num">{{ b.amount_pence|money }}</td></tr>{% endfor %}
+    </table>
+    <table>
+      <tr><th>Contact</th><th>Number</th><th>Due</th><th class="num">Gross</th></tr>
+      {% for i in r.ledger %}<tr><td>{{ i.contact_name }}</td><td>{{ i.number }}</td><td>{{ i.due_date }}</td><td class="num">{{ i.gross_pence|money }}</td></tr>{% endfor %}
+    </table>
+  </div>
+  <form method="post" action="/proposals/{{ r.p.id }}/approve" style="display:inline"><button class="ok">Approve</button></form>
+  <form method="post" action="/proposals/{{ r.p.id }}/reject" style="display:inline"><button class="no">Reject</button></form>
+</div>
+{% endfor %}
+<script>
+  // Record seconds between page load and the click, for the time-saved metric.
+  const t0 = performance.now();
+  document.querySelectorAll("form").forEach(f => f.addEventListener("submit", () => {
+    f.action += "?seconds=" + ((performance.now() - t0) / 1000).toFixed(1);
+  }));
+</script>
+</body>
+</html>

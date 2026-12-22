@@ -1,0 +1,11 @@
+Subject: Invoice $number - friendly reminder
+
+Dear $contact,
+
+I hope you are well. Our records show invoice $number (reference $reference) for $amount was due on $due and we have not yet matched a payment to it.
+
+If you have already paid, please ignore this note, or send the payment date and amount so we can find it on our side.
+
+Kind regards,
+$sender
+$company

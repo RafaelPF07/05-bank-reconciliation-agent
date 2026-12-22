@@ -1,0 +1,11 @@
+Subject: Invoice $number now $days days overdue
+
+Dear $contact,
+
+Invoice $number (reference $reference) for $amount was due on $due and is now $days days overdue.
+
+Please let us know when we can expect payment. If there is a query on the invoice, tell us what it is and we will sort it out.
+
+Kind regards,
+$sender
+$company
