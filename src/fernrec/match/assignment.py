@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import logging
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Sequence, Set
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
@@ -247,13 +247,16 @@ def _instalment_window(item: LedgerItem) -> tuple[date, date]:
     return item.issue_date - timedelta(days=pre), item.due_date + timedelta(days=POST_DAYS)
 
 
-def partial_payment_candidates(item: LedgerItem, open_lines: list[BankLine],
-                               limits: SubsetSearchLimits | None = None) -> list[Candidate]:
+def partial_payment_candidates(item: LedgerItem, open_lines: list[BankLine], limits: SubsetSearchLimits | None = None,
+                               contact_refs: Set[str] = frozenset()) -> list[Candidate]:
     """Several bank lines -> one ledger item (stage=ASSIGNMENT). Same search, other side.
 
     If no set of lines adds up, a line that quotes this item's reference but pays less than
     is due is offered alone as a part payment (the other half may be outside the export).
     That is always a question for a person: the amount proves nothing.
+
+    contact_refs are the contact's references in the ledger. Lines that quote another invoice
+    may still add up to this one by accident, so one such line is a ref_conflict.
     """
     limits = limits or SubsetSearchLimits()
     options = expected_amounts(item)
@@ -275,7 +278,8 @@ def partial_payment_candidates(item: LedgerItem, open_lines: list[BankLine],
     out = []
     for solution in search.solutions:
         chosen = [lines[k] for k in solution]
-        f = features(chosen, amount_fit=1.0, unique=unique)
+        conflict = any(quotes_another_reference(bank_text(b), item, contact_refs) for b in chosen)
+        f = features(chosen, amount_fit=1.0, unique=unique, ref_conflict=float(conflict))
         note = "" if unique else "; other combinations are possible, please check"
         out.append(Candidate(tuple(b.id for b in chosen), (item.id,), Stage.ASSIGNMENT, f,
                              f["name_sim"] * (1.0 if unique else 0.5),

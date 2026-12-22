@@ -84,8 +84,9 @@ def run(bank_lines: list[BankLine], ledger_items: list[LedgerItem], cfg: Pipelin
     groups: list[Candidate] = []
     for line in left_bank:
         groups += assignment.batch_payment_candidates(line, open_items, cfg.limits)
+    contact_refs = fuzzy.references_by_contact(ledger_items)
     for item in left_ledger:
-        groups += assignment.partial_payment_candidates(item, left_bank, cfg.limits)
+        groups += assignment.partial_payment_candidates(item, left_bank, cfg.limits, contact_refs[item.contact_name])
     cands += assignment.flag_conflicts(groups, rivals=unsure)
     log.info("stage 3: %d candidates", len(groups))
 

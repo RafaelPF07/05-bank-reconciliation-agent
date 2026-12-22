@@ -256,6 +256,17 @@ def test_batch_line_quoting_an_unknown_invoice_goes_to_review() -> None:
     assert confidence.decide(confidence.confidence(c), c, 50_000) != ProposalStatus.AUTO_MATCHED
 
 
+def test_instalments_quoting_other_invoices_go_to_review() -> None:
+    """Bug: two payments quoting HT-201 and HT-202 (never entered) add up to HT-555 and were
+    auto-matched to it at 0.991. Batches had this check from the start; instalments did not."""
+    item = bill("L1", 100_000, "HT-555")
+    others = [paid("B1", -30_000, "HARROW TIMBER HT-201"), paid("B2", -70_000, "HARROW TIMBER HT-202", day=25)]
+    p, = run(others, [item]).proposals
+    assert p.candidate.features["ref_conflict"] == 1.0 and p.status == ProposalStatus.NEEDS_REVIEW
+    silent = [replace(b, description="HARROW TIMBER") for b in others]
+    p, = run(silent, [item]).proposals
+    assert p.status == ProposalStatus.AUTO_MATCHED
+
 def test_retention_stays_open_only_if_it_was_withheld() -> None:
     item = bill("L1", 1_000_000, retention_bp=500)
     c = Candidate(("B1",), ("L1",), Stage.DETERMINISTIC)

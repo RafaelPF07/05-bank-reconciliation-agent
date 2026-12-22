@@ -142,6 +142,7 @@ Payment entries for that second case: Dr Trade creditors 12,000; Cr Bank 10,000;
 ### `partial_payment_candidates`
 - **Does:** the same search the other way round: which lines add up to this bill?
 - **Example:** bill 100,000 with payments of 40,000 and 60,000: both are matched. With only the 40,000 and a quoted reference, it is offered as a part payment for review.
+- **Guard:** if any of the lines quotes a different invoice, `ref_conflict` sends the set to review. Example: payments quoting HT-201 (30,000) and HT-202 (70,000) add up to HT-555 by accident. They were auto-matched at 0.991 until D-022.
 
 ### `retention_still_held`
 - **Does:** after the £8,000 is matched, puts the bill back with £500 outstanding, so a later release can find it.

@@ -17,6 +17,7 @@ The score ranks candidates. It is not a probability: confidence.py turns it into
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Set
 from dataclasses import dataclass, field, replace
 from datetime import date
 from functools import lru_cache
@@ -129,7 +130,7 @@ def reference_similarity(bank_text: str, item: LedgerItem) -> float:
     return best
 
 
-def quotes_another_reference(bank_text: str, item: LedgerItem, contact_refs: set[str]) -> bool:
+def quotes_another_reference(bank_text: str, item: LedgerItem, contact_refs: Set[str]) -> bool:
     """True if the bank text names a different invoice of the same supplier.
 
     Either the token is a known reference of that contact, or it is in the item's own numbering
@@ -147,6 +148,14 @@ def quotes_another_reference(bank_text: str, item: LedgerItem, contact_refs: set
     styles = [(r.rstrip("0123456789"), len(r)) for r in item_references(item)]
     return any(prefix and t.rstrip("0123456789") == prefix and abs(len(t) - length) <= 1
                for t in tokens for prefix, length in styles)
+
+
+def references_by_contact(ledger: list[LedgerItem]) -> dict[str, set[str]]:
+    """Every reference each supplier or customer has in the ledger, for quotes_another_reference."""
+    refs: dict[str, set[str]] = defaultdict(set)
+    for item in ledger:
+        refs[item.contact_name] |= item_references(item)
+    return refs
 
 
 def amount_fit(bank_amount_pence: int, item: LedgerItem, cfg: FuzzyConfig) -> float:
@@ -212,9 +221,7 @@ def candidate_pairs(bank: list[BankLine], ledger: list[LedgerItem], cfg: FuzzyCo
     would hide it from stage 3.
     """
     scored: list[Candidate] = []
-    contact_refs: dict[str, set[str]] = defaultdict(set)
-    for item in ledger:
-        contact_refs[item.contact_name] |= item_references(item)
+    contact_refs = references_by_contact(ledger)
     for line in bank:
         text = bank_text(line)
         for item in ledger:
