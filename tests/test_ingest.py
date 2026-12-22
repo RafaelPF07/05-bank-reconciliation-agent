@@ -35,6 +35,16 @@ def test_balance_break_detects_missing_line(ds: SynthDataset, files: dict[str, P
     assert balance_breaks(gappy) == [5]
 
 
+def test_newest_first_statement_is_not_reported_as_broken(ds: SynthDataset, files: dict[str, Path]) -> None:
+    """Many banks export the latest line first. Every row then looked like a missing line."""
+    parsed = parse_bank_csv(files["bank_csv"], PRESETS["synthetic"], ds.config.account_id)
+    newest_first = dataclasses.replace(parsed, lines=parsed.lines[::-1], balances=parsed.balances[::-1])
+    assert balance_breaks(newest_first) == []
+    gappy = dataclasses.replace(newest_first, lines=newest_first.lines[:5] + newest_first.lines[6:],
+                                balances=newest_first.balances[:5] + newest_first.balances[6:])
+    assert balance_breaks(gappy) == [4]  # the line above the gap
+
+
 def test_csv_without_id_gets_stable_unique_ids() -> None:
     rows = [{"Date": "01/05/2026", "Description": "X", "Amount": "-1.00"}] * 2
     a = parse_bank_rows(rows, PRESETS["single_amount"], "ACC").lines

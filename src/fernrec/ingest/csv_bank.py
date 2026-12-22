@@ -118,8 +118,19 @@ def balance_breaks(parsed: ParsedBankCsv, opening_balance_pence: int | None = No
     """Indices where running balance does not follow from the previous line.
 
     A break means a missing or duplicated line in the export, which will poison every
-    metric downstream. Check this before matching. Assumes lines are in statement order.
+    metric downstream. Check this before matching. Lines may run oldest first or newest first:
+    both directions are checked and the one with fewer breaks is taken to be the statement's.
     """
+    breaks = _breaks_oldest_first(parsed, opening_balance_pence)
+    if breaks:
+        turned = ParsedBankCsv(parsed.lines[::-1], parsed.balances[::-1])
+        backwards = _breaks_oldest_first(turned, opening_balance_pence)
+        if len(backwards) < len(breaks):
+            return sorted(len(parsed.lines) - 1 - i for i in backwards)
+    return breaks
+
+
+def _breaks_oldest_first(parsed: ParsedBankCsv, opening_balance_pence: int | None) -> list[int]:
     breaks: list[int] = []
     prev = opening_balance_pence
     for i, (line, bal) in enumerate(zip(parsed.lines, parsed.balances, strict=True)):
