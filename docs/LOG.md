@@ -82,7 +82,7 @@ Done:
 - Two faults fixed (D-022): instalments that quote another invoice, and a damaged reference outweighing an exact one elsewhere. Each has a test that failed first.
 - Statements that run newest first were reported as broken on every row. Fixed.
 - `fernrec demo`: the whole loop in one command. It only ever replaces its own database.
-Tests: @@TESTS@@
+Tests: 275 passed; ruff and mypy clean; 100% line and branch coverage of match/ and eval/
 Numbers (seeds 960 to 979, stress set, 12 months): 3,667 of 4,593 matchable lines auto-matched, 0 wrong. With 15% of bills never entered: 68 of 3,237 wrong. If the next identical bill was there: 175 of 3,353.
 Decisions: D-021, D-022. D-023 is open.
 Blocked / next:
