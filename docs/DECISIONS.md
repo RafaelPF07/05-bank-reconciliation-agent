@@ -145,3 +145,17 @@ Status: accepted, not yet checked against a real Xero response
 Context: Xero reports AmountDue 0 on a paid bill. Under D-007 that means "no payment is plausible", so past months would match nothing.
 Decision: `invoice_to_ledger_item` stores no outstanding balance when AmountDue is 0. A part-paid bill keeps its balance.
 Consequences: A part-paid bill whose first instalment is in the bank file will not match that instalment on amount. For a historical test, leave the AmountDue column of the ledger CSV empty.
+
+## D-020: An approval cannot pay a bill more than it can take (2026-12-22)
+Status: accepted. One known gap in the pipeline is left open for Rafael to decide.
+Context: The review page refused to use a bank line twice, but accepted two full payments of one bill.
+Decision: Approving returns 409 if the money already matched to a bill (auto or approved) plus this proposal exceeds `assignment.capacity_pence`:
+- the outstanding balance for a single payment, so a CIS bill paid in full by mistake can still be approved;
+- gross minus the CIS deduction once anything else is matched, because the deduction goes to HMRC;
+- plus 2p on GBP bills, or 5% on foreign bills (the stage 2 tolerance).
+The proposal stays in the queue, so it can be rejected. A lock stops two quick clicks from both passing. No matching rule or threshold changed.
+Measured: on seeds 7, 11, 23, 42, 100 to 119, 201 to 203 and 300 to 319, clean and stress, the new check refused 9 wrong proposals and no right one.
+Consequences:
+- An overpayment of more than 2p on a GBP bill can only be rejected in the page, and must be handled in the accounts.
+- A CIS bill paid without deduction in several instalments is refused after gross minus CIS.
+- **Known gap.** The pipeline itself can over-allocate a bill whose AmountDue is set below cash plus retention. Example: £10,000 bill, 5% retention, £9,500 due. A £9,500 payment and a £500 release are both auto-matched. `retention_still_held` reopens the bill for its full retention without looking at AmountDue. The synthetic ledgers leave AmountDue empty, so no reported figure is affected. The fix is a matching change (reopen for no more than AmountDue minus the cash), so it was not made. A strict xfail test in `tests/test_over_allocation.py` records it. Until then, leave AmountDue empty in the ledger CSV.

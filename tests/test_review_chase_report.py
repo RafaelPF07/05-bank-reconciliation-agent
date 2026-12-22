@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
@@ -17,19 +18,19 @@ from fernrec.store import Store
 from fernrec.synth import SynthDataset
 
 
-def _store_with_proposal(ds: SynthDataset) -> tuple[Store, Proposal]:
-    s = Store(":memory:")
+def _add_proposal(s: Store, ds: SynthDataset) -> Proposal:
     s.upsert_bank_lines(ds.bank_lines)
     s.upsert_ledger_items(ds.ledger_items)
     bid, lid = sorted(ds.truth.links)[0]
     p = Proposal("r-00000", Candidate((bid,), (lid,), Stage.FUZZY, {}, 0.6, "close"), 0.6,
                  ProposalStatus.NEEDS_REVIEW, "names match, amount within 1p", [Link(bid, lid, 1)])
     s.save_proposal(p, "r")
-    return s, p
+    return p
 
 
-def test_review_queue_approve_flow(ds: SynthDataset) -> None:
-    store, p = _store_with_proposal(ds)
+def test_review_queue_approve_flow(ds: SynthDataset, open_store: Callable[..., Store]) -> None:
+    store = open_store()
+    p = _add_proposal(store, ds)
     c = TestClient(create_app(store))
     page = c.get("/")
     assert page.status_code == 200 and p.id in page.text and "names match" in page.text

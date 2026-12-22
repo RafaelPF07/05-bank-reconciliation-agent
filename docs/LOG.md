@@ -47,3 +47,17 @@ Decisions: D-005 to D-019
 Blocked / next:
 - LLM comparison: no API key. Xero Demo Company: no account. Pilot: no permission or data. Steps are in PILOT_CHECKLIST.md.
 - Rafael: STUDY_NOTES.md section 9, exercise 1.
+
+## 2026-12-22: over-allocation check and closed database connections
+Time: not measured (written by Claude)
+Milestone: M6
+Done:
+- The review page refuses an approval that would pay a bill more than it can take. Tests were written first; 13 failed before the change.
+- Invariant test: on 10 synthetic sets of 12 months (4 clean, 6 stress), neither the pipeline nor a reviewer who approves everything over-allocates a bill.
+- Found one gap in the pipeline for part-paid bills. Not fixed, because it needs a matching change (D-020).
+- Every command and test closes its SQLite connection. An unclosed one now fails the test run.
+Tests: 219 passed, 1 xfailed (the D-020 gap)
+Numbers: README seed tables rerun, unchanged. Command: `uv run python scripts/evaluate.py table --seeds ...`
+Decisions: D-020
+Blocked / next:
+- Rafael: decide whether to fix the D-020 gap before any import that fills AmountDue (Xero does).

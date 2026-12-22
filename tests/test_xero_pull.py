@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -33,13 +34,14 @@ def settings(tmp_path: Path) -> Settings:
                    xero_token_path=tmp_path / "token.json")
 
 
-def test_sign_in_then_pull(settings: Settings, capsys: pytest.CaptureFixture[str]) -> None:
+def test_sign_in_then_pull(settings: Settings, capsys: pytest.CaptureFixture[str],
+                           open_store: Callable[..., Store]) -> None:
     def person(prompt: str) -> str:
         shown = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("https://login"))
         state = parse_qs(urlparse(shown).query)["state"][0]
         return f"http://localhost:8765/callback?code=abc&state={state}"
 
-    store = Store(":memory:")
+    store = open_store()
     with httpx.Client(transport=httpx.MockTransport(_handler)) as http:
         token = get_token(http, settings, person)
         assert settings.xero_token_path.exists()

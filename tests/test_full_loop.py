@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -12,6 +14,7 @@ from fernrec.ingest.truth_csv import parse_truth_csv
 from fernrec.models import Candidate, Link, Proposal, ProposalStatus, Stage
 from fernrec.review.app import create_app
 from fernrec.store import Store
+from fernrec.synth import SynthDataset
 
 
 @pytest.fixture
@@ -24,9 +27,10 @@ def loop(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> tuple[Path, Path
     return tmp_path, db
 
 
-def test_loop_end_to_end(loop: tuple[Path, Path], capsys: pytest.CaptureFixture[str]) -> None:
+def test_loop_end_to_end(loop: tuple[Path, Path], capsys: pytest.CaptureFixture[str],
+                         open_store: Callable[..., Store]) -> None:
     folder, db = loop
-    store = Store(db)
+    store = open_store(db)
     client = TestClient(create_app(store))
     page = client.get("/").text
     assert "SERVICE CHARGES" in page  # fees are listed as unexplained, not hidden
@@ -40,9 +44,10 @@ def test_loop_end_to_end(loop: tuple[Path, Path], capsys: pytest.CaptureFixture[
     assert "NOT sent" in out and "| Human agreement with proposals | 50.0% |" in out and "| fee | 6 | 0 |" in out
 
 
-def test_second_match_run_replaces_the_first_but_keeps_decisions(loop: tuple[Path, Path]) -> None:
+def test_second_match_run_replaces_the_first_but_keeps_decisions(loop: tuple[Path, Path],
+                                                                 open_store: Callable[..., Store]) -> None:
     _, db = loop
-    store = Store(db)
+    store = open_store(db)
     before = store.proposals()
     ok, bad = store.proposals(ProposalStatus.NEEDS_REVIEW)[:2]
     client = TestClient(create_app(store))
@@ -56,8 +61,9 @@ def test_second_match_run_replaces_the_first_but_keeps_decisions(loop: tuple[Pat
                for p in after) == 1  # the rejected one is kept once and not proposed again
 
 
-def test_approving_one_alternative_closes_the_others(loop: tuple[Path, Path]) -> None:
-    store = Store(":memory:")
+def test_approving_one_alternative_closes_the_others(ds: SynthDataset, open_store: Callable[..., Store]) -> None:
+    store = open_store(":memory:")
+    store.upsert_ledger_items([replace(ds.ledger_items[0], id=i) for i in ("L1", "L2")])
     for pid, item in (("a", "L1"), ("b", "L2")):
         store.save_proposal(Proposal(pid, Candidate(("B1",), (item,), Stage.FUZZY), 0.5, ProposalStatus.NEEDS_REVIEW,
                                      links=[Link("B1", item, 1)]), "r")

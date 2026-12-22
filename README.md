@@ -102,6 +102,7 @@ A confident match closes its line and its bill. An unsure one stays open, so a l
 
 - **Read-only.** It reads bank files and Xero, and writes only to its own SQLite file and draft text files. A person applies approved matches in Xero.
 - **A person decides anything unsure.** Ties, ambiguous batches, amounts over £25,000 and every LLM suggestion go to review.
+- **No double payment.** The page refuses an approval that uses a bank line twice or pays a bill more than it can take. Known gap: the automatic stages can over-allocate a bill imported as part-paid (D-020).
 - **Nothing is hidden.** Lines without a proposal are listed on the review page.
 - **Drafts only.** A test checks that the chase module imports no mail or HTTP library. An invoice with any live match, even an unreviewed one, is not chased.
 - **Real data stays out of git.** It belongs in `data/private/`, which is ignored. A pre-commit hook blocks data files and text that looks like account numbers, IBANs or UTRs.

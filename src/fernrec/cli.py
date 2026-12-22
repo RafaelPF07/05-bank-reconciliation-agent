@@ -43,22 +43,22 @@ def _cmd_ingest(a: argparse.Namespace) -> None:
     from fernrec.store import Store
 
     s = load_settings()
-    store = Store(a.db or s.db_path)
-    bank_path = Path(a.bank)
-    suffix = bank_path.suffix.lower()
-    if suffix in (".ofx", ".qfx"):
-        lines = parse_ofx(bank_path, a.account)
-    elif suffix == ".qif":
-        lines = parse_qif(bank_path, a.account)
-    else:
-        parsed = parse_bank_csv(bank_path, PRESETS[a.format], a.account)
-        breaks = balance_breaks(parsed)
-        if breaks:
-            print(f"WARNING: running balance breaks at rows {breaks[:10]} - export may be missing lines")
-        lines = parsed.lines
-    n_b = store.upsert_bank_lines(lines)
-    n_l = store.upsert_ledger_items(parse_ledger_csv(Path(a.ledger))) if a.ledger else 0
-    print(f"stored {n_b} bank lines, {n_l} ledger items in {store.path}")
+    with Store(a.db or s.db_path) as store:
+        bank_path = Path(a.bank)
+        suffix = bank_path.suffix.lower()
+        if suffix in (".ofx", ".qfx"):
+            lines = parse_ofx(bank_path, a.account)
+        elif suffix == ".qif":
+            lines = parse_qif(bank_path, a.account)
+        else:
+            parsed = parse_bank_csv(bank_path, PRESETS[a.format], a.account)
+            breaks = balance_breaks(parsed)
+            if breaks:
+                print(f"WARNING: running balance breaks at rows {breaks[:10]} - export may be missing lines")
+            lines = parsed.lines
+        n_b = store.upsert_bank_lines(lines)
+        n_l = store.upsert_ledger_items(parse_ledger_csv(Path(a.ledger))) if a.ledger else 0
+        print(f"stored {n_b} bank lines, {n_l} ledger items in {store.path}")
 
 
 def _cmd_match(a: argparse.Namespace) -> None:
@@ -67,30 +67,31 @@ def _cmd_match(a: argparse.Namespace) -> None:
     from fernrec.store import Store
 
     s = load_settings()
-    store = Store(a.db or s.db_path)
-    llm = None
-    if a.llm or s.llm_enabled:
-        if not s.anthropic_api_key:
-            raise SystemExit("ANTHROPIC_API_KEY not set in .env")
-        from fernrec.llm.client import LlmMatcher
+    with Store(a.db or s.db_path) as store:
+        llm = None
+        if a.llm or s.llm_enabled:
+            if not s.anthropic_api_key:
+                raise SystemExit("ANTHROPIC_API_KEY not set in .env")
+            from fernrec.llm.client import LlmMatcher
 
-        llm = LlmMatcher.from_settings(s.anthropic_api_key, s.anthropic_model, s.llm_max_candidates)
-    # A new run replaces the old one, but never a person's decision: approved lines and items
-    # are taken out, and a rejected pairing is not proposed again.
-    store.clear_undecided()
-    decided = store.proposals()
-    approved = [p for p in decided if p.status == ProposalStatus.APPROVED]
-    done_lines = {b for p in approved for b in p.candidate.bank_ids}
-    done_items = {x for p in approved for x in p.candidate.ledger_ids}
-    rejected = {(p.candidate.bank_ids, p.candidate.ledger_ids) for p in decided if p.status == ProposalStatus.REJECTED}
-    result = run([b for b in store.bank_lines() if b.id not in done_lines],
-                 [i for i in store.ledger_items() if i.id not in done_items], llm=llm)
-    result.proposals = [p for p in result.proposals
-                        if (p.candidate.bank_ids, p.candidate.ledger_ids) not in rejected]
-    for p in result.proposals:
-        store.save_proposal(p, result.run_id)
-    print(f"run {result.run_id}: {len(result.proposals)} proposals, "
-          f"{len(result.unexplained_bank)} lines unexplained")
+            llm = LlmMatcher.from_settings(s.anthropic_api_key, s.anthropic_model, s.llm_max_candidates)
+        # A new run replaces the old one, but never a person's decision: approved lines and items
+        # are taken out, and a rejected pairing is not proposed again.
+        store.clear_undecided()
+        decided = store.proposals()
+        approved = [p for p in decided if p.status == ProposalStatus.APPROVED]
+        done_lines = {b for p in approved for b in p.candidate.bank_ids}
+        done_items = {x for p in approved for x in p.candidate.ledger_ids}
+        rejected = {(p.candidate.bank_ids, p.candidate.ledger_ids)
+                    for p in decided if p.status == ProposalStatus.REJECTED}
+        result = run([b for b in store.bank_lines() if b.id not in done_lines],
+                     [i for i in store.ledger_items() if i.id not in done_items], llm=llm)
+        result.proposals = [p for p in result.proposals
+                            if (p.candidate.bank_ids, p.candidate.ledger_ids) not in rejected]
+        for p in result.proposals:
+            store.save_proposal(p, result.run_id)
+        print(f"run {result.run_id}: {len(result.proposals)} proposals, "
+              f"{len(result.unexplained_bank)} lines unexplained")
 
 
 def _cmd_review(a: argparse.Namespace) -> None:
@@ -100,7 +101,8 @@ def _cmd_review(a: argparse.Namespace) -> None:
     from fernrec.store import Store
 
     s = load_settings()
-    uvicorn.run(create_app(Store(a.db or s.db_path), s.reviewer_name), host="127.0.0.1", port=a.port)
+    with Store(a.db or s.db_path) as store:
+        uvicorn.run(create_app(store, s.reviewer_name), host="127.0.0.1", port=a.port)
 
 
 def _cmd_chase(a: argparse.Namespace) -> None:
@@ -108,13 +110,13 @@ def _cmd_chase(a: argparse.Namespace) -> None:
     from fernrec.store import Store
 
     s = load_settings()
-    store = Store(a.db or s.db_path)
-    today = date.fromisoformat(a.today) if a.today else date.today()
-    drafts = draft_chases(store.ledger_items(), store.proposals(), today)
-    for d in drafts:
-        store.save_chase_draft(d.ledger_id, d.stage, d.subject, d.body)
-    paths = write_drafts(drafts, Path(a.out) if a.out else s.private_dir / "drafts")
-    print(f"{len(drafts)} drafts written (NOT sent): {paths[0].parent if paths else '-'}")
+    with Store(a.db or s.db_path) as store:
+        today = date.fromisoformat(a.today) if a.today else date.today()
+        drafts = draft_chases(store.ledger_items(), store.proposals(), today)
+        for d in drafts:
+            store.save_chase_draft(d.ledger_id, d.stage, d.subject, d.body)
+        paths = write_drafts(drafts, Path(a.out) if a.out else s.private_dir / "drafts")
+        print(f"{len(drafts)} drafts written (NOT sent): {paths[0].parent if paths else '-'}")
 
 
 def _cmd_report(a: argparse.Namespace) -> None:
@@ -124,21 +126,23 @@ def _cmd_report(a: argparse.Namespace) -> None:
     from fernrec.store import Store
 
     s = load_settings()
-    store = Store(a.db or s.db_path)
-    truth = parse_truth_csv(Path(a.truth))
-    lines = store.bank_lines()
-    unlabelled = {b.id for b in lines} - {b for b, _ in truth.links} - set(truth.expected_unmatched)
-    if unlabelled:
-        raise SystemExit(f"{len(unlabelled)} bank lines have no label in {a.truth}; label them or ingest fewer lines")
-    m = compute_metrics(store.proposals(), truth, store.decisions(), len(lines), s.manual_seconds_per_line)
-    print(render_markdown(m, a.title))
+    with Store(a.db or s.db_path) as store:
+        truth = parse_truth_csv(Path(a.truth))
+        lines = store.bank_lines()
+        unlabelled = {b.id for b in lines} - {b for b, _ in truth.links} - set(truth.expected_unmatched)
+        if unlabelled:
+            raise SystemExit(f"{len(unlabelled)} bank lines have no label in {a.truth}; "
+                             "label them or ingest fewer lines")
+        m = compute_metrics(store.proposals(), truth, store.decisions(), len(lines), s.manual_seconds_per_line)
+        print(render_markdown(m, a.title))
 
 
 def _cmd_labels(a: argparse.Namespace) -> None:
     from fernrec.ingest.truth_csv import write_label_sheet
     from fernrec.store import Store
 
-    n = write_label_sheet(Store(a.db or load_settings().db_path).bank_lines(), Path(a.out))
+    with Store(a.db or load_settings().db_path) as store:
+        n = write_label_sheet(store.bank_lines(), Path(a.out))
     print(f"{n} bank lines to label in {a.out}")
 
 
@@ -149,9 +153,8 @@ def _cmd_xero(a: argparse.Namespace) -> None:
     from fernrec.xero.pull import get_token, pull_invoices
 
     s = load_settings()
-    with httpx.Client(timeout=30) as http:
-        token = get_token(http, s, input)
-        n = pull_invoices(http, token, Store(a.db or s.db_path), a.organisation)
+    with httpx.Client(timeout=30) as http, Store(a.db or s.db_path) as store:
+        n = pull_invoices(http, get_token(http, s, input), store, a.organisation)
     print(f"stored {n} invoices and bills from {a.organisation}")
 
 

@@ -152,6 +152,12 @@ Payment entries for that second case: Dr Trade creditors 12,000; Cr Bank 10,000;
 ### `allocate_pence`
 - **Does:** splits the payment between bills: the retentions if those add up to the line, else the usual cash.
 
+### `capacity_pence`
+- **Does:** the most a bill can be paid in total. The review page uses it to refuse an approval; the matching stages do not.
+- **Example (section 1):** after 800,000 is matched the limit is 1,000,000 - 150,000 = 850,000, plus 2p. The 50,000 release fits. A second 50,000 does not, although the gross is not reached: the missing 150,000 belongs to HMRC.
+- **Why a single payment may reach the gross:** people forget the deduction, and that bank line still belongs to that bill.
+- **Follow-up:** *Can the pipeline over-allocate by itself?* Not on the synthetic sets, where a test checks it. It can on a part-paid bill, because reopening for retention ignores AmountDue. That gap is known and has a failing test (D-020).
+
 ## 7. `confidence.py`: how sure, and what to do
 
 ### `confidence`

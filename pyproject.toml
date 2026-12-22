@@ -39,6 +39,8 @@ packages = ["src/fernrec"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
+# An unclosed database or file fails the run instead of scrolling past as a warning.
+filterwarnings = ["error::ResourceWarning", "error::pytest.PytestUnraisableExceptionWarning"]
 markers = [
     "core: tests for Rafael's core modules (xfail until implemented)",
     "network: needs network or API keys (skipped by default)",

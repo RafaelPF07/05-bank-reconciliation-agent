@@ -31,7 +31,14 @@ from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
 from fernrec.match.expected import expected_amounts, expected_cash_pence, retention_pence
-from fernrec.match.fuzzy import date_fit, name_similarity, quotes_another_reference, reference_similarity
+from fernrec.match.fuzzy import (
+    NEAR_PENCE,
+    FuzzyConfig,
+    date_fit,
+    name_similarity,
+    quotes_another_reference,
+    reference_similarity,
+)
 from fernrec.match.normalise import bank_text, item_references
 from fernrec.models import BankLine, Candidate, LedgerItem, LedgerKind, Stage
 
@@ -312,3 +319,19 @@ def allocate_pence(line_amount_pence: int, items: Sequence[LedgerItem]) -> list[
     if sum(held) == abs(line_amount_pence):
         return held
     return [expected_amounts(i)[0][1] if expected_amounts(i) else 0 for i in items]
+
+
+def capacity_pence(item: LedgerItem, already_pence: int = 0) -> int:
+    """The most that bank lines may pay towards one item in total. A check on approvals; the
+    matching stages do not use it.
+
+    Everything except the CIS deduction, which goes to HMRC: cash plus retention. A single
+    payment with nothing before it may reach the full balance, because people do forget the
+    deduction. Never more than the outstanding balance, plus two pence for VAT rounding or, on
+    a foreign bill, the same exchange-rate tolerance as stage 2.
+    """
+    most = item.outstanding_pence
+    if already_pence > 0:
+        most = min(most, expected_cash_pence(item, include_retention=False))
+    slack = NEAR_PENCE if item.currency == "GBP" else int(most * FuzzyConfig().fx_tolerance)
+    return most + slack

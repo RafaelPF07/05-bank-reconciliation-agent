@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import pytest
 
 from fernrec.models import Candidate, Decision, Link, Proposal, ProposalStatus, Stage
@@ -8,8 +10,8 @@ from fernrec.synth import SynthDataset
 
 
 @pytest.fixture
-def store(ds: SynthDataset) -> Store:
-    s = Store(":memory:")
+def store(ds: SynthDataset, open_store: Callable[..., Store]) -> Store:
+    s = open_store()
     s.upsert_bank_lines(ds.bank_lines)
     s.upsert_ledger_items(ds.ledger_items)
     return s

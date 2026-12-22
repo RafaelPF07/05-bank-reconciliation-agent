@@ -26,7 +26,7 @@ Run the commands in your own PowerShell window, in the project folder. For part 
 - [ ] Required: LedgerId (any unique text), Kind (`bill`, `sales_invoice`, `bill_credit`, `sales_credit` or `tax_liability`), ContactName, Number, IssueDate and DueDate (YYYY-MM-DD), Net. Also fill VAT.
 - [ ] For subcontractors, fill CISRate (20, 30 or 0), CISMaterials and RetentionRate (5 means 5%). Without them their payments will not match.
 - [ ] Add one `tax_liability` row per monthly HMRC CIS payment.
-- [ ] Leave AmountDue empty. A paid bill shows 0 there, which tells the matcher that no payment is expected.
+- [ ] Leave AmountDue empty. A paid bill shows 0 there, which tells the matcher that no payment is expected, and a part-paid bill can be over-allocated (D-020).
 - [ ] Include bills from before the quarter that were paid in it, and older bills whose retention was released in it.
 
 ### A4. Load it
