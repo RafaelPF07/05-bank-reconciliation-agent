@@ -1,15 +1,19 @@
-"""Core tests: normalisation and expected cash. Remove the xfail marker once implemented."""
+"""Core tests: normalisation and expected cash."""
 
 from __future__ import annotations
+
+import logging
+from dataclasses import replace
+from datetime import date
 
 import pytest
 
 from fernrec.match.expected import cis_deduction_pence, expected_amounts, expected_cash_pence, retention_pence
 from fernrec.match.normalise import extract_reference_tokens, normalise_name, normalise_reference
-from fernrec.models import LedgerKind
+from fernrec.models import LedgerItem, LedgerKind, VatTreatment
 from fernrec.synth import SynthDataset
 
-pytestmark = [pytest.mark.core, pytest.mark.xfail(reason="core: not implemented yet", strict=False)]
+pytestmark = pytest.mark.core
 
 
 @pytest.mark.parametrize(("a", "b"), [
@@ -68,3 +72,69 @@ def test_expected_amounts_include_gross_and_retention(ds: SynthDataset) -> None:
     amounts = {a for _, a in expected_amounts(item)}
     assert expected_cash_pence(item) in amounts
     assert retention_pence(item) in amounts
+
+
+# ---- hand-computed examples ---------------------------------------------------------------
+WORKED = LedgerItem(  # the CLAUDE.md section 4 example: labour 7,500 + materials 2,500
+    id="W1", kind=LedgerKind.BILL, contact_name="Example Groundworks Ltd", number="EG-0001",
+    issue_date=date(2026, 5, 1), due_date=date(2026, 5, 15), net_pence=1_000_000, vat_pence=0,
+    gross_pence=1_000_000, vat_treatment=VatTreatment.REVERSE_CHARGE, cis_rate_bp=2000,
+    cis_materials_pence=250_000, retention_rate_bp=500)
+
+
+def test_worked_example_reverse_charge() -> None:
+    assert cis_deduction_pence(WORKED) == 150_000
+    assert retention_pence(WORKED) == 50_000
+    assert expected_cash_pence(WORKED) == 800_000
+    assert expected_cash_pence(WORKED, include_retention=False) == 850_000
+    assert expected_amounts(WORKED) == [("cash_after_cis_and_retention", 800_000), ("cash_after_cis", 850_000),
+                                        ("gross", 1_000_000), ("retention_only", 50_000)]
+
+
+def test_worked_example_end_user_vat_charged() -> None:
+    item = replace(WORKED, vat_pence=200_000, gross_pence=1_200_000, vat_treatment=VatTreatment.STANDARD)
+    assert cis_deduction_pence(item) == 150_000  # VAT does not change the CIS base
+    assert expected_cash_pence(item) == 1_000_000
+
+
+def test_only_the_release_is_plausible_once_cash_is_paid() -> None:
+    assert expected_amounts(replace(WORKED, amount_due_pence=50_000)) == [("retention_only", 50_000)]
+
+
+def test_part_paid_bill_offers_its_outstanding_balance() -> None:
+    plain = replace(WORKED, cis_rate_bp=None, cis_materials_pence=0, retention_rate_bp=0)
+    assert expected_amounts(plain) == [("gross", 1_000_000)]
+    assert expected_amounts(replace(plain, amount_due_pence=400_000)) == [("outstanding", 400_000)]
+
+
+def test_materials_above_net_clamps_and_warns(caplog: pytest.LogCaptureFixture) -> None:
+    bad = replace(WORKED, cis_materials_pence=1_000_001)
+    with caplog.at_level(logging.WARNING):
+        assert cis_deduction_pence(bad) == 0
+    assert "W1" in caplog.text
+
+
+@pytest.mark.parametrize(("raw", "expected"), [
+    ("MARROW & TEAGUE CLIENT A/C", "MARROW & TEAGUE"),
+    ("J. Smith & Co. Ltd", "J SMITH"),
+    ("Construções São João, Lda", "CONSTRUCOES SAO JOAO"),
+    ("O'Neill Scaffolding", "ONEILL SCAFFOLDING"),
+    ("Client Co Ltd", "CLIENT CO LTD"),  # nothing would be left, so keep it all
+    ("Coastal Cladding", "COASTAL CLADDING"),  # CO is dropped as a word, not as a prefix
+])
+def test_normalise_name_by_hand(raw: str, expected: str) -> None:
+    assert normalise_name(raw) == expected
+
+
+@pytest.mark.parametrize(("raw", "expected"), [
+    ("INV SI-04472", "SI4472"), ("Invoice No. 0012", "12"), ("FT 5211", "FT5211"), ("3549", "3549"),
+    ("REFURB12", "REFURB12"),  # REF is only a prefix when a separator or digit follows
+    ("CES1070", "CES1070"), ("0", "0"),
+])
+def test_normalise_reference_by_hand(raw: str, expected: str) -> None:
+    assert normalise_reference(raw) == expected
+
+
+def test_reference_with_a_space_is_one_token() -> None:
+    assert extract_reference_tokens("AZULEJOS RIBEIRA FT 5211") >= {"FT5211", "5211"}
+    assert extract_reference_tokens("SERVICE CHARGES") == set()

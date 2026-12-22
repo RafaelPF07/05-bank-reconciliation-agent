@@ -38,3 +38,24 @@ Context: Batch payments and instalments need subset search. It is NP-complete in
 Decision: Depth-first search with pruning, restricted to one contact's open items, with `max_items`, `max_nodes` and `max_solutions` limits. More than one solution, or a hit budget, means human review.
 Alternatives: Pence-level DP (memory and time too large), meet-in-the-middle (kept as a stretch), ILP solver (extra dependency for small instances).
 Consequences: Recall can drop on very large batches. Per-scenario metrics show it.
+
+## D-005: Claude wrote the core modules, with study notes (2026-12-22)
+Status: accepted
+Context: CLAUDE.md section 3 says Rafael writes the core so they can explain it line by line. On 2026-12-22 Rafael was asked who should write it and chose "Write it all, plus study notes".
+Decision: Claude (Claude Code) implemented `match/normalise.py`, `expected.py`, `deterministic.py`, `fuzzy.py`, `assignment.py`, `confidence.py` and `eval/metrics.py`, plus their extra tests. `docs/STUDY_NOTES.md` explains each function and lists the ones to re-implement from memory.
+Alternatives: Rafael writes the core (the original plan; slower, but they would already know it).
+Consequences: The repo works, but the authorship is Claude's until Rafael has re-implemented the parts they claim. The README says so. An interviewer who asks "did you write this?" should get the true answer.
+
+## D-006: Materials above net clamps the CIS base to zero and warns (2026-12-22)
+Status: accepted
+Context: `net - materials` is negative if a bill was keyed wrongly.
+Decision: Treat the base as 0, log a warning with the ledger id (no amounts or names), and carry on. The bill then expects its full gross, so a normal payment will not match it exactly and reaches a person.
+Alternatives: Raise (one bad bill stops the whole month's run). Let it go negative (cash larger than the invoice, which is nonsense).
+Consequences: The warning is the only sign of the bad bill. Revisit if real data has many.
+
+## D-007: Nothing above the outstanding balance is a plausible payment (2026-12-22)
+Status: accepted
+Context: `amount_due_pence` was in the model but no rule used it. A subcontractor bill whose cash has been paid is still open for its retention.
+Decision: `expected_amounts` drops every option above `outstanding_pence`, and adds the outstanding balance itself as an option. A bill with only retention left therefore offers exactly one amount.
+Alternatives: A separate "retention still held" flag (a second way of saying the same thing).
+Consequences: If a real Xero export already nets CIS off AmountDue, the outstanding balance equals the cash after CIS and still matches. Check this against one Demo Company bill.
