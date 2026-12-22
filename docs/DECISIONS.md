@@ -59,3 +59,56 @@ Context: `amount_due_pence` was in the model but no rule used it. A subcontracto
 Decision: `expected_amounts` drops every option above `outstanding_pence`, and adds the outstanding balance itself as an option. A bill with only retention left therefore offers exactly one amount.
 Alternatives: A separate "retention still held" flag (a second way of saying the same thing).
 Consequences: If a real Xero export already nets CIS off AmountDue, the outstanding balance equals the cash after CIS and still matches. Check this against one Demo Company bill.
+
+## D-008: Payee names are compared word by word, not as whole strings (2026-12-22)
+Status: accepted
+Context: On seed 7 (stress set, 24 months), whole-string rapidfuzz scorers gave unrelated companies up to 0.57 to 0.85, overlapping the true pairs. They also cannot see that "KBM" is Kestrel Builders Merchants.
+Decision: `name_similarity` is the weighted share of the contact's words found in the bank text (equal, truncated, squeezed or typo), the first word counting double, with a 0.85 floor when a short word is a full abbreviation. `rapidfuzz.fuzz.ratio` is still used per word, for typos.
+Alternatives: `partial_ratio`, `token_set_ratio`, `WRatio` on the normalised text. Table: `uv run python scripts/evaluate.py features`.
+Consequences: AUC is 1.0 on seed 7, but the abbreviation rules were written after reading `synth/vocab.py`, so that figure is optimistic for real payees. "First word is distinctive" fails for names like "The Paint Shop". Re-measure on pilot data.
+
+## D-009: Reference similarity is a short list of allowed damage, not an edit distance (2026-12-22)
+Status: accepted
+Context: Consecutive invoices from one supplier differ by one digit. An edit distance calls CES1070 and CES1071 86% similar, which is evidence for the wrong bill.
+Decision: exact after normalisation 1.0, letters missing 0.9, last digit missing 0.7, anything else 0. The invoice total in its own currency ("EUR 1764.00") counts as an exact reference. A line that quotes a different invoice of the same supplier sets `ref_conflict`, which blocks auto-matching.
+Alternatives: `fuzz.ratio` on references.
+Consequences: Damage we did not list scores 0 and the line leans on name and amount.
+
+## D-010: Confidence is evidence times rivalry (2026-12-22)
+Status: accepted
+Context: The first version added points for the margin over the best rival. On the stress set, two identical open bills then scored about 0.95 each.
+Decision: P = sigmoid(evidence points) x factor. The factor is 1 with a clear lead or a unique subset, and 0.5 for a tie. The points are hand-set on seed 7.
+Alternatives: logistic or isotonic regression. Not used: with almost no wrong candidates to learn from, a fit would be driven by the generator's quirks.
+Consequences: Confidence comes out close to either 0.5 or 1.0. The middle of the scale is almost empty, so it is untested there.
+
+## D-011: Only confident matches close a line and a bill (2026-12-22)
+Status: accepted
+Context: Real bug on the stress set. An unsure stage 2 guess (0.41) used up the right bill. Stage 3 then saw only its twin, called it unique, and auto-matched two instalments to the wrong bill.
+Decision: The pipeline removes only stage 1 and 2 matches at or above the auto threshold. Unsure pairs stay open, and stage 3 treats them as rivals (`flag_conflicts(..., rivals=unsure)`).
+Alternatives: Raise `min_score` (hides the guess from the reviewer too).
+Consequences: One line can have several proposals in the queue. Approving one retires the others (see D-016).
+
+## D-012: Batches use one reading per contact; retention stays open after the cash is paid (2026-12-22)
+Status: accepted
+Context: A retention release pays the retention of bills whose cash was matched months earlier. The original pipeline had already removed them, and `max_items = 6` could not cover ten bills.
+Decision: A bill matched on its cash-after-retention amount is offered to stage 3 again with only the retention outstanding. A batch is all usual cash amounts or all retentions, never a mix. Besides the subset search, a sliding window tries every run of consecutive bills, of any length.
+Alternatives: Raise `max_items` (node counts and accidental solutions both explode). Allow a mix (twice the options per bill, so nearly any total is reachable).
+Consequences: A payment that mixes this month's work with an old retention, a payment net of a credit note, or a release of half the retention is not found. It shows as unexplained.
+
+## D-013: Threshold 0.97; everything frozen before looking at held-out seeds (2026-12-22)
+Status: accepted
+Context: `choose_auto_threshold` on seed 7 (24 months, clean + stress, 898 candidates, 32 wrong) returns 0.498 for 99% precision. No wrong candidate scored above 0.55, and only one candidate of any kind fell between 0.55 and 0.97. The sweep therefore cannot tell 0.55 from 0.97. Reproduce: `uv run python scripts/evaluate.py sweep`.
+Decision: Keep `auto_threshold = 0.97` and `review_threshold = 0.40`. On seed 7 the higher value costs one candidate, and a wrong auto-match costs far more than a review. Weights, tolerances and limits are those in the commit that adds this entry.
+Held-out seeds, named before any was run: 11, 23 and 42 for the headline, plus 100 to 119 pooled for a tighter error bound. All at 6 months, clean and stress. The end-to-end test also uses seed 11 at 8 months. If any matching code changes after these are seen, that must be recorded here and fresh seeds used.
+Consequences: The threshold is a judgement, not a measured optimum. It has to be chosen again on labelled pilot data.
+
+## D-014: Denominators (2026-12-22)
+Status: accepted
+Decision: Auto-match rate = lines with an auto link / lines with a true match. Precision = correct auto links / auto links. Line accuracy = lines whose auto link set is exactly right / lines with an auto link, and a wrongly matched fee line counts as wrong. The queue counts proposals, not lines. Matchable lines with neither an auto-match nor a proposal are counted in the notes. Time saved is None until a review has been timed.
+Alternatives: Line accuracy over all matchable lines (mixes coverage with correctness; the auto-match rate already reports coverage).
+
+## D-015: A stress set, because the clean set is too easy (2026-12-22)
+Status: accepted
+Context: The first working version scored 100% precision on seed 7. The clean generator has no missing bills, no same-supplier twins and no typos, so it cannot show a matcher failing in those ways.
+Decision: `synth/stress.py` removes 10% of bills from the ledger, adds an unpaid twin to 15%, puts typos in 15% of payee names, and weakens references. It found the bugs in D-010 and D-011. Both sets are always reported.
+Consequences: The damage rates are guesses, not measurements of real books.

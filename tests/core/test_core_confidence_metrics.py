@@ -10,7 +10,7 @@ from fernrec.match.pipeline import run
 from fernrec.models import Candidate, GroundTruth, Link, Proposal, ProposalStatus, Stage
 from fernrec.synth import SynthDataset
 
-pytestmark = [pytest.mark.core, pytest.mark.xfail(reason="core: not implemented yet", strict=False)]
+pytestmark = pytest.mark.core
 
 
 def _cand(stage: Stage, **features: float) -> Candidate:
@@ -69,6 +69,7 @@ def test_compute_metrics_hand_example() -> None:
     assert m.line_accuracy == 0.5  # B2 is missing L3, so the line is wrong
 
 
+@pytest.mark.xfail(reason="held-out seed: not run until the threshold is frozen", run=False)
 def test_end_to_end_cv_numbers(ds: SynthDataset, ds_holdout: SynthDataset) -> None:
     """The CV bullet: on a held-out seed, auto-match precision >= 99% at >= 60% auto-match rate."""
     for d in (ds, ds_holdout):
