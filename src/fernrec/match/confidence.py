@@ -34,8 +34,8 @@ class ThresholdPolicy:
 
 
 # Points in log-odds. +2.2 points takes 50% to 90%; another +2.4 takes 90% to 99%.
-FUZZY_BASE = -11.0
-FUZZY_POINTS = {"name_sim": 6.0, "ref_sim": 3.0, "amount_fit": 10.0, "date_fit": 1.0}
+FUZZY_BASE = -14.0
+FUZZY_POINTS = {"name_sim": 6.0, "ref_sim": 3.0, "amount_fit": 10.0, "date_fit": 4.0}
 GROUP_BASE = 2.5
 GROUP_POINTS = {"name_sim": 3.0, "date_fit": 0.5, "ref_sim": 0.5}
 REF_CONFLICT_POINTS = -4.0

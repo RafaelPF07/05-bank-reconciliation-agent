@@ -208,6 +208,32 @@ def test_retention_release_longer_than_max_items() -> None:
     assert sum(link.amount_pence for link in p.links) == release  # retentions, not the bills' cash
 
 
+def test_retention_on_an_unpaid_twin_is_not_released() -> None:
+    """Bug (first held-out run, stress seeds 102, 103, 116): the release was matched to a run of
+    bills that contained an unpaid twin instead of the paid original."""
+    bills = [bill(f"L{k}", 1_000_000 + 10_000 * k, day=10 * k, retention_bp=500, cis_bp=0) for k in range(8)]
+    twin = bill("L0T", bills[0].gross_pence, day=5, retention_bp=500, cis_bp=0)
+    lines = [paid(f"B{k}", -bills[k].gross_pence * 95 // 100, f"HARROW TIMBER HT-L{k}", day=10 * k + 9)
+             for k in range(8)]
+    release = paid("B99", -sum(b.gross_pence * 5 // 100 for b in bills), "HARROW TIMBER RETENTION RELEASE", day=120)
+    result = run([*lines, release], [*bills, twin])
+    p, = [p for p in result.proposals if p.candidate.bank_ids == ("B99",)]
+    assert set(p.candidate.ledger_ids) == {b.id for b in bills}
+
+
+def test_release_that_needs_an_unpaid_bill_is_only_a_guess() -> None:
+    open_bills = [bill("L1", 1_000_000, retention_bp=500), bill("L2", 400_000, retention_bp=500)]
+    c, = assignment.batch_payment_candidates(paid("B1", -70_000, day=200), open_bills)
+    assert c.features["unique"] == 0.0 and "no payment found" in c.explanation
+
+
+def test_very_late_payment_without_a_reference_goes_to_review() -> None:
+    """Bug (same run, seed 116): the real bill was missing from the ledger, and a 115-day-old
+    bill for the same round amount was auto-matched at 0.985."""
+    c, = fuzzy.candidate_pairs([paid("B1", -82_800, "HARROW TIMBER", day=115)], [bill("L1", 82_800)], CFG)
+    assert confidence.decide(confidence.confidence(c), c, 82_800) == ProposalStatus.NEEDS_REVIEW
+
+
 def test_retention_stays_open_only_if_it_was_withheld() -> None:
     item = bill("L1", 1_000_000, retention_bp=500)
     c = Candidate(("B1",), ("L1",), Stage.DETERMINISTIC)
@@ -267,7 +293,7 @@ def _fuzzy(**f: float) -> float:
 
 
 def test_confidence_by_hand() -> None:
-    assert _fuzzy() == pytest.approx(0.9975, abs=1e-4)  # -11 + 6 + 10 + 1 = 6 points
+    assert _fuzzy() == pytest.approx(0.9975, abs=1e-4)  # -14 + 6 + 10 + 4 = 6 points
     assert _fuzzy(margin=0.1) == pytest.approx(0.9975 * 0.75, abs=1e-4)  # half of a decisive lead
     assert _fuzzy(amount_fit=fuzzy.NEAR_FIT, ref_sim=1.0) < POLICY.auto_threshold  # a penny out: a person looks
     assert _fuzzy(amount_fit=fuzzy.ALTERNATIVE_AMOUNT_FIT) < POLICY.auto_threshold  # unusual amount: same

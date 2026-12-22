@@ -112,3 +112,12 @@ Status: accepted
 Context: The first working version scored 100% precision on seed 7. The clean generator has no missing bills, no same-supplier twins and no typos, so it cannot show a matcher failing in those ways.
 Decision: `synth/stress.py` removes 10% of bills from the ledger, adds an unpaid twin to 15%, puts typos in 15% of payee names, and weakens references. It found the bugs in D-010 and D-011. Both sets are always reported.
 Consequences: The damage rates are guesses, not measurements of real books.
+
+## D-016: Two matching rules changed after the first held-out run; fresh seeds from here (2026-12-22)
+Status: accepted. Supersedes the freeze and the held-out seeds in D-013.
+Context: First run at commit 25d5cc6. Clean seeds 11, 23, 42: 419/419 links right, 316 of 350 matchable lines auto-matched. Clean seeds 100 to 119: 2,887/2,887. Stress seeds 11, 23, 42: 317/317. Stress seeds 100 to 119: 2,153/2,157, so four wrong. Claude looked at those four:
+- three retention releases were matched to a run of bills containing an unpaid twin in place of the paid original;
+- one line whose real bill was missing went to a 115-day-old bill for the same round amount.
+Decision: (1) Retention can only be released on a bill whose cash part is matched. Other bills are tried only as a fallback and always reviewed. (2) `date_fit` is worth 4 log-odds points instead of 1 (base moved from -11 to -14, so an on-time payment scores the same). Both were checked on seed 7 only. The threshold stays 0.97.
+Fresh held-out seeds, named before any was run: 201, 202, 203 for the headline and 300 to 319 pooled, 6 months, clean and stress.
+Consequences: Seeds 11, 23, 42 and 100 to 119 are no longer held out for this version. They may still be reported, labelled as seen. Changing the rules again needs new seeds again.
