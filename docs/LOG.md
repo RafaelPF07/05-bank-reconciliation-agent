@@ -27,3 +27,23 @@ Tests: 85 passed, 38 xfailed
 Decisions: D-001 to D-004 in DECISIONS.md
 Blocked / next:
 - Run setup.ps1, then M0 and M1.
+
+## 2026-12-22: core written by Claude, M1 to M6 on synthetic data
+Time: not measured (written by Claude in one session)
+Milestone: M1 to M5 done; M6 partly
+Done:
+- Claude wrote all core modules, extra tests, a stress data set and `scripts/evaluate.py`, at Rafael's request (D-005).
+- Tuned on seed 7. The first held-out run had 4 wrong links in 2,157 on stress seeds 100 to 119. Rules changed (D-016, D-017), then fresh seeds were used.
+- Commit d4e2650 was made with two failing tests, by mistake. It was completed in 3a74650. The history was not rewritten.
+- Full loop run on seed 7 stress data: 147 lines, 98 auto-matched, 24 proposals to review, 26 lines unexplained. Claude made 23 test decisions (1 by clicking, 22 by script) and 3 chase drafts were written. Those decisions are not human agreement or time saved, and are not reported as such.
+- The loop exposed problems in the review page, chase amounts and time-saved rule, now fixed (D-018).
+- Added `fernrec labels`, `fernrec report` and `fernrec xero`. The Xero command has only met fake responses.
+Tests: 204 passed
+Numbers (fresh seeds 201 to 203 and 300 to 319, six months each, auto-matched lines / lines with a true match):
+- Clean: 336/363 and 2,207/2,379. Link precision 426/426 and 2,891/2,891.
+- Stress: 286/364 and 1,977/2,470. Link precision 324/324 and 2,245/2,245.
+- Command: `uv run python scripts/evaluate.py table --seeds 201 202 203` (add `--hard`; for the second group use `$(300..319)`).
+Decisions: D-005 to D-019
+Blocked / next:
+- LLM comparison: no API key. Xero Demo Company: no account. Pilot: no permission or data. Steps are in PILOT_CHECKLIST.md.
+- Rafael: STUDY_NOTES.md section 9, exercise 1.

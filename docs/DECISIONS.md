@@ -128,3 +128,20 @@ Context: Commit d4e2650 contains only half of D-016 (the date weight): the reten
 Decision: (1) The retention rule of D-016 is applied. (2) A retention release is unique only if it is one unbroken run of bills by issue date; a scattered set is reviewed. (3) `ref_conflict` for a group now also fires when the line quotes an invoice number, in that supplier's style, that is not in the ledger.
 The fresh seeds named in D-016 (201 to 203, 300 to 319) still had not been run when this was committed.
 Consequences: The same accident can happen to an ordinary batch. In the cash window there are far fewer open bills, but the risk is not zero and grows with the number of open bills per supplier.
+
+## D-018: Review, rerun and chase rules changed after running the full loop (2026-12-22)
+Status: accepted
+Context: Running ingest, match, review, chase and report on synthetic files showed gaps that unit tests had not.
+Decision:
+- Approving a proposal closes the other undecided proposals for the same bank line. They become `no_match`, not `rejected`, so they do not count as human disagreement.
+- `fernrec match` replaces undecided proposals from earlier runs. Approved lines and items are left out, and a rejected pairing is not proposed again.
+- The review page lists every line that nothing explains.
+- Chase drafts ask for the amount due without retention, and skip invoices where only retention is outstanding.
+- Time saved needs at least 10 timed reviews.
+Consequences: If a bill's cash payment is approved by hand, a rerun leaves the whole bill out, so its later retention release will show as unexplained. That is safe, but it costs a manual match.
+
+## D-019: A paid Xero bill is imported as fully open (2026-12-22)
+Status: accepted, not yet checked against a real Xero response
+Context: Xero reports AmountDue 0 on a paid bill. Under D-007 that means "no payment is plausible", so past months would match nothing.
+Decision: `invoice_to_ledger_item` stores no outstanding balance when AmountDue is 0. A part-paid bill keeps its balance.
+Consequences: A part-paid bill whose first instalment is in the bank file will not match that instalment on amount. For a historical test, leave the AmountDue column of the ledger CSV empty.
