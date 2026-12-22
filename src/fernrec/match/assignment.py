@@ -31,8 +31,8 @@ from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
 from fernrec.match.expected import expected_amounts, expected_cash_pence, retention_pence
-from fernrec.match.fuzzy import date_fit, name_similarity, reference_similarity
-from fernrec.match.normalise import bank_text, extract_reference_tokens, item_references
+from fernrec.match.fuzzy import date_fit, name_similarity, quotes_another_reference, reference_similarity
+from fernrec.match.normalise import bank_text, item_references
 from fernrec.models import BankLine, Candidate, LedgerItem, LedgerKind, Stage
 
 log = logging.getLogger(__name__)
@@ -142,14 +142,18 @@ def _group_candidates(line: BankLine, items: list[LedgerItem], amounts: list[int
                     line.id, search.nodes, len(items))
     # Runs first, then subsets, without repeats.
     solutions = list(dict.fromkeys(_runs_summing_to(target, amounts) + search.solutions))
-    unique = float(len(solutions) == 1 and not search.budget_hit)
+    unique = len(solutions) == 1 and not search.budget_hit
+    if retention and unique:
+        # A release pays everything up to some date. With 27 bills there are over 300,000 sets
+        # of up to six, so a scattered set that hits the total is probably an accident.
+        first, last = solutions[0][0], solutions[0][-1]
+        unique = last - first + 1 == len(solutions[0])
     if not retention:  # one bill paid in full is stage 2's job, but it still counts as a rival
         solutions = [s for s in solutions if len(s) > 1]
     solutions = solutions[:limits.max_solutions]
 
     text = bank_text(line)
-    tokens = extract_reference_tokens(text)
-    quoted = {i.id for i in items if tokens & item_references(i)}
+    known_refs = {ref for i in items for ref in item_references(i)}
     out = []
     for solution in solutions:
         chosen = [items[k] for k in solution]
@@ -158,8 +162,8 @@ def _group_candidates(line: BankLine, items: list[LedgerItem], amounts: list[int
             "name_sim": name_sim,
             "amount_fit": 1.0,
             "date_fit": 1.0 if retention else min(date_fit(line.date, i) for i in chosen),
-            "unique": unique,
-            "ref_conflict": float(bool(quoted - {i.id for i in chosen})),
+            "unique": float(unique),
+            "ref_conflict": float(all(quotes_another_reference(text, i, known_refs) for i in chosen)),
             "retention": float(retention),
         }
         what = "retention on" if retention else "batch of"
@@ -200,7 +204,18 @@ def batch_payment_candidates(line: BankLine, open_items: list[LedgerItem],
 
         held = [i for i in items if retention_pence(i) > 0
                 and i.issue_date <= line.date <= i.issue_date + timedelta(days=RETENTION_MAX_DAYS)]
-        out += _group_candidates(line, held, [retention_pence(i) for i in held], retention=True, limits=limits)
+        # Retention is only held on a bill whose cash part has been paid. If the paid bills do
+        # not explain the line, the others are tried too (their payment may be in another export
+        # or still in the review queue), but that answer is never unique.
+        settled = [i for i in held if i.outstanding_pence == retention_pence(i)]
+        releases = _group_candidates(line, settled, [retention_pence(i) for i in settled],
+                                     retention=True, limits=limits)
+        if not releases and len(settled) < len(held):
+            guesses = _group_candidates(line, held, [retention_pence(i) for i in held], retention=True, limits=limits)
+            releases = [replace(c, features={**c.features, "unique": 0.0}, score=c.features["name_sim"] * 0.5,
+                                explanation=c.explanation + "; includes bills with no payment found yet")
+                        for c in guesses]
+        out += releases
     return out
 
 

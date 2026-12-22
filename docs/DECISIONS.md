@@ -121,3 +121,10 @@ Context: First run at commit 25d5cc6. Clean seeds 11, 23, 42: 419/419 links righ
 Decision: (1) Retention can only be released on a bill whose cash part is matched. Other bills are tried only as a fallback and always reviewed. (2) `date_fit` is worth 4 log-odds points instead of 1 (base moved from -11 to -14, so an on-time payment scores the same). Both were checked on seed 7 only. The threshold stays 0.97.
 Fresh held-out seeds, named before any was run: 201, 202, 203 for the headline and 300 to 319 pooled, 6 months, clean and stress.
 Consequences: Seeds 11, 23, 42 and 100 to 119 are no longer held out for this version. They may still be reported, labelled as seen. Changing the rules again needs new seeds again.
+
+## D-017: Correction to D-016, and two more guards before the fresh seeds (2026-12-22)
+Status: accepted
+Context: Commit d4e2650 contains only half of D-016 (the date weight): the retention edit had failed to apply, and Claude committed without a passing test run. With it applied, seed 7 stress at 24 months showed a new error: four of about 27 retained bills, scattered over 14 months, summed to an unrelated line by accident.
+Decision: (1) The retention rule of D-016 is applied. (2) A retention release is unique only if it is one unbroken run of bills by issue date; a scattered set is reviewed. (3) `ref_conflict` for a group now also fires when the line quotes an invoice number, in that supplier's style, that is not in the ledger.
+The fresh seeds named in D-016 (201 to 203, 300 to 319) still had not been run when this was committed.
+Consequences: The same accident can happen to an ordinary batch. In the cash window there are far fewer open bills, but the risk is not zero and grows with the number of open bills per supplier.

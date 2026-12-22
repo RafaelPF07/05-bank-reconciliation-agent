@@ -5,6 +5,7 @@ Amounts are in pence. Names are invented. Nothing here depends on the synthetic 
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, timedelta
 from itertools import permutations
 
@@ -232,6 +233,27 @@ def test_very_late_payment_without_a_reference_goes_to_review() -> None:
     bill for the same round amount was auto-matched at 0.985."""
     c, = fuzzy.candidate_pairs([paid("B1", -82_800, "HARROW TIMBER", day=115)], [bill("L1", 82_800)], CFG)
     assert confidence.decide(confidence.confidence(c), c, 82_800) == ProposalStatus.NEEDS_REVIEW
+
+
+def _paid_up(id_: str, gross: int, day: int) -> LedgerItem:
+    """A bill whose cash part is paid, so only its 5% retention is outstanding."""
+    return replace(bill(id_, gross, day=day, retention_bp=500), amount_due_pence=gross // 20)
+
+
+def test_scattered_retention_set_is_only_a_guess() -> None:
+    """Bug (seed 7 stress, 24 months): four bills spread over 14 months hit a total by accident."""
+    items = [_paid_up("L1", 1_000_000, 0), _paid_up("L2", 1_111_100, 30), _paid_up("L3", 1_400_000, 60)]
+    run_of_two, = assignment.batch_payment_candidates(paid("B1", -105_555, day=200), items)
+    assert run_of_two.ledger_ids == ("L1", "L2") and run_of_two.features["unique"] == 1.0
+    scattered, = assignment.batch_payment_candidates(paid("B1", -120_000, day=200), items)
+    assert scattered.ledger_ids == ("L1", "L3") and scattered.features["unique"] == 0.0
+
+
+def test_batch_line_quoting_an_unknown_invoice_goes_to_review() -> None:
+    line = paid("B1", -50_000, "HARROW TIMBER HT-7030")
+    c, = assignment.batch_payment_candidates(line, [bill("L1", 10_000, "HT-1001"), bill("L2", 40_000, "HT-1002")])
+    assert c.features["ref_conflict"] == 1.0
+    assert confidence.decide(confidence.confidence(c), c, 50_000) != ProposalStatus.AUTO_MATCHED
 
 
 def test_retention_stays_open_only_if_it_was_withheld() -> None:
