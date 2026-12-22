@@ -190,3 +190,13 @@ Fixed now, before any result exists on these seeds:
 - Every condition is reported, good or bad.
 - If a fault in the code is found and fixed, the fixed version is measured against the old one on seeds 930 to 949, which stay unused until then.
 Caveat: missing bills, twins and weak references were already in the stress set at fixed rates (D-015), and wrong balances in D-020. The other kinds are new. All rates are guesses, so this shows which faults hurt, not how often the pilot business's books would have them.
+
+## D-022: What the first robustness run showed, two faults fixed, fresh seeds (2026-12-22)
+Status: accepted. The seeds below were named, and this text committed, before they were run.
+Two faults broke rules already written down. Thresholds and weights did not change.
+1. Instalments had no `ref_conflict` check (batches always had one). Two payments quoting bills that are not in the ledger added up to a third bill and were auto-matched at 0.991. Found by reading the code and shown with a hand-made example (commit 3f01c7b).
+2. D-009 says a conflict blocks auto-matching. It did not if the quoted reference also looked like a damaged form of this bill's number, for example 0.984 with the last digit missing. A conflict now cancels the damaged-reference points. Found by looking at the wrong lines of the first run.
+What had been seen, and when:
+- Seeds 900 to 919: run in full with the matcher of 6711361, as D-021 promised. Results: `docs/ROBUSTNESS.md`. An earlier attempt was stopped part-way, so some clean-set totals (nearly all "0 wrong") had been seen when fix 1 was committed. Fix 2 comes directly from these seeds. They are seen.
+- Seeds 930 to 949: run before and after fix 1. Wrong lines over all conditions went from 2,250 to 2,201. They are seen too, because fix 2 came later.
+- Seeds 960 to 979, 12 months, same conditions as D-021: not run yet. They give the headline for the final matcher, with the old matcher (6711361) run beside it. No matching change follows, whatever they show.

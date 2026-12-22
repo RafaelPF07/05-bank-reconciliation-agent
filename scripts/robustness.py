@@ -2,6 +2,7 @@
 
   uv run python scripts/robustness.py run --seeds 900 901 ... --out docs/results/robustness.csv
   uv run python scripts/robustness.py show docs/results/robustness.csv      tables for the README
+  uv run python scripts/robustness.py options --seeds 960 961 ...           the open choices in D-023
   uv run python scripts/robustness.py plot docs/results/robustness.csv      docs/img/robustness.png
 
 Each condition damages every seed's clean and stress set in one way (fernrec.synth.corrupt) at 5%,
@@ -16,14 +17,18 @@ import csv
 import logging
 import random
 from collections import Counter, defaultdict
+from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
-from fernrec.match.pipeline import run
-from fernrec.models import ProposalStatus
+from fernrec.match.expected import expected_cash_pence
+from fernrec.match.pipeline import PipelineResult, run
+from fernrec.models import BankLine, LedgerItem, Proposal, ProposalStatus, Stage
 from fernrec.synth import SynthConfig, SynthDataset, generate
 from fernrec.synth.corrupt import CORRUPTIONS, corrupt
 from fernrec.synth.stress import generate_hard
 
+Matcher = Callable[[list[BankLine], list[LedgerItem]], PipelineResult]
 IMG = Path(__file__).resolve().parents[1] / "docs" / "img" / "robustness.png"
 LABELS = {k: label for k, (label, _) in CORRUPTIONS.items()} | {
     "none": "No added damage", "new_supplier_names": "All suppliers renamed", "all_at_once": "All fifteen at once"}
@@ -34,9 +39,9 @@ COUNTS = ["lines", "matchable", "auto_matchable", "auto", "wrong", "links", "ok_
           "wrong_pence"]
 
 
-def measure(ds: SynthDataset) -> Counter[str]:
+def measure(ds: SynthDataset, matcher: Matcher = run) -> Counter[str]:
     """Raw counts for one dataset. A line is wrong unless its set of links is exactly right."""
-    result = run(ds.bank_lines, ds.ledger_items)
+    result = matcher(ds.bank_lines, ds.ledger_items)
     true, got, offered = defaultdict(set), defaultdict(set), defaultdict(list)
     for b, lid in ds.truth.links:
         true[b].add(lid)
@@ -91,6 +96,59 @@ def cmd_run(a: argparse.Namespace) -> None:
                               *(total[c] for c in COUNTS), f"{low:.5f}", f"{high:.5f}"])
                 f.flush()
                 print(f"{base} {kind} {rate}: {total['wrong']} wrong of {total['auto']} auto-matched", flush=True)
+
+
+def _send_to_review(result: PipelineResult, doubtful: Callable[[Proposal], bool]) -> PipelineResult:
+    for p in result.proposals:
+        if p.status == ProposalStatus.AUTO_MATCHED and doubtful(p):
+            p.status = ProposalStatus.NEEDS_REVIEW
+    return result
+
+
+def _keep(bank: list[BankLine], ledger: list[LedgerItem]) -> PipelineResult:
+    return run(bank, ledger)
+
+
+def _ignore_balances(bank: list[BankLine], ledger: list[LedgerItem]) -> PipelineResult:
+    return run(bank, [replace(i, amount_due_pence=None) for i in ledger])
+
+
+def _hidden_twin(bank: list[BankLine], ledger: list[LedgerItem]) -> PipelineResult:
+    """A match without an exact reference needs a person if the same contact has another bill for the
+    same cash that only its AmountDue rules out."""
+    items = {i.id: i for i in ledger}
+    twins = defaultdict(set)
+    for i in ledger:
+        if i.outstanding_pence < expected_cash_pence(i):
+            twins[i.contact_name, i.direction, expected_cash_pence(i)].add(i.id)
+
+    def doubtful(p: Proposal) -> bool:
+        c = p.candidate
+        chosen = [items[x] for x in c.ledger_ids]
+        return c.stage != Stage.DETERMINISTIC and not c.features.get("retention") and any(
+            twins[i.contact_name, i.direction, expected_cash_pence(i)] - {i.id} for i in chosen)
+    return _send_to_review(run(bank, ledger), doubtful)
+
+
+def _need_reference(bank: list[BankLine], ledger: list[LedgerItem]) -> PipelineResult:
+    """One line to one bill is automatic only with some reference."""
+    return _send_to_review(run(bank, ledger), lambda p: p.candidate.stage == Stage.FUZZY
+                           and not p.candidate.features.get("ref_sim"))
+
+
+def cmd_options(a: argparse.Namespace) -> None:
+    logging.disable(logging.WARNING)
+    options = {"A keep": _keep, "B ignore AmountDue": _ignore_balances, "C hidden twin to review": _hidden_twin,
+               "D need a reference": _need_reference}
+    print("| Stress set plus | Option | Auto-match rate | Wrong / auto-matched lines | Proposals to review |")
+    print("|---|---|---|---|---|")
+    sets = [generate_hard(s, a.months) for s in a.seeds]
+    for kind in ("none", "wrong_amount_due", "missing_bill", "missing_but_repeated"):
+        books = [corrupt(ds, [] if kind == "none" else [kind], 0.15) for ds in sets]
+        for name, matcher in options.items():
+            n = sum((measure(ds, matcher) for ds in books), Counter())
+            print(f"| {LABELS[kind]} | {name} | {100 * n['auto_matchable'] / n['matchable']:.1f}% | "
+                  f"{n['wrong']} / {n['auto']:,} | {n['queue']:,} |", flush=True)
 
 
 def _read(path: Path) -> list[dict[str, str]]:
@@ -166,6 +224,10 @@ def main() -> None:
     p.add_argument("--months", type=int, default=12)
     p.add_argument("--out", type=Path, required=True)
     p.set_defaults(fn=cmd_run)
+    p = sub.add_parser("options")
+    p.add_argument("--seeds", type=int, nargs="+", required=True)
+    p.add_argument("--months", type=int, default=12)
+    p.set_defaults(fn=cmd_options)
     p = sub.add_parser("show")
     p.add_argument("csv", type=Path)
     p.set_defaults(fn=cmd_show)

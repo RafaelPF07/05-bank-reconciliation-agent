@@ -167,6 +167,7 @@ Payment entries for that second case: Dr Trade creditors 12,000; Cr Bank 10,000;
 - **Does:** adds points as log-odds, turns the total into a probability with a sigmoid, then multiplies by a rival factor.
 - **Example:** the 0.744 pair above. -14 + 6 x 0.983 + 0 + 10 + 4 = 5.9. Sigmoid(5.9) = 0.997. No rival, so 0.997.
 - **Same line, two identical bills:** margin 0, so the factor is 0.5 and each gets 0.499. Both look right, but choosing is a coin toss.
+- **Conflict:** a line that quotes another invoice loses 4 points, and a damaged reference then counts for nothing. Example: the line quotes HT-1755, which looks like HT-17559 with a digit missing. -14 + 6 + 10 + 4 - 4 = 2, so 0.881 and a person looks. Until D-022 the damaged reference still added 2.1, which gave 0.984 and an automatic match.
 - **Why stage 1 gets 0.995, not 1:** zero errors in n cases only shows that the error rate is probably below 3/n (rule of three).
 - **Follow-up:** *Where do the points come from?* Set by hand on seed 7. Fitting them would need wrong examples, and there were almost none.
 

@@ -75,6 +75,8 @@ def confidence(candidate: Candidate) -> float:
         points = sum(p * f.get(name, 0.0) for name, p in GROUP_POINTS.items())
         return _sigmoid(GROUP_BASE + points + conflict) * (1.0 if f.get("unique") else 0.5)
     points = sum(p * f.get(name, 0.0) for name, p in FUZZY_POINTS.items())
+    if conflict:  # a reference that is exactly another invoice is no evidence for this one
+        points -= FUZZY_POINTS["ref_sim"] * f.get("ref_sim", 0.0)
     lead = min(f.get("margin", 1.0) / FULL_MARGIN, 1.0)
     doubt = BALANCE_IN_DOUBT_FACTOR if f.get("balance_in_doubt") else 1.0
     return _sigmoid(FUZZY_BASE + points + conflict) * (0.5 + 0.5 * lead) * doubt

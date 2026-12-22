@@ -267,6 +267,17 @@ def test_instalments_quoting_other_invoices_go_to_review() -> None:
     p, = run(silent, [item]).proposals
     assert p.status == ProposalStatus.AUTO_MATCHED
 
+def test_a_damaged_reference_does_not_outweigh_an_exact_one_elsewhere() -> None:
+    """Bug (robustness run, seeds 900 to 919): the line quotes HT-1755, whose amount was keyed wrongly.
+    HT-17559 has the right amount, and HT-1755 also looks like it with a digit missing. That scored
+    0.984 and was auto-matched: +2.1 points for the damaged reference nearly paid for the conflict."""
+    items = [bill("L1", 45_000, "HT-1755"), bill("L2", 54_000, "HT-17559")]
+    p, = run([paid("B1", -54_000, "HARROW TIMBER SUPPLIES HT-1755")], items).proposals
+    assert p.candidate.ledger_ids == ("L2",) and p.candidate.features["ref_conflict"] == 1.0
+    assert p.confidence == pytest.approx(0.8808, abs=1e-4)  # -14 + 6 + 10 + 4 - 4 = 2 points
+    assert p.status == ProposalStatus.NEEDS_REVIEW
+
+
 def test_retention_stays_open_only_if_it_was_withheld() -> None:
     item = bill("L1", 1_000_000, retention_bp=500)
     c = Candidate(("B1",), ("L1",), Stage.DETERMINISTIC)
