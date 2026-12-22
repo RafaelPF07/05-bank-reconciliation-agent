@@ -12,6 +12,8 @@ import unicodedata
 from functools import lru_cache
 from itertools import pairwise
 
+from fernrec.models import BankLine, LedgerItem
+
 # Whole words that say what kind of company it is, not which one. LD is LTD/LDA cut short.
 _LEGAL_WORDS = {"LTD", "LIMITED", "LLP", "PLC", "LDA", "LD", "CO", "COMPANY"}
 # Whole words banks and solicitors add. The CLI... forms are "CLIENT" cut at 18-20 characters.
@@ -78,3 +80,20 @@ def extract_reference_tokens(description: str) -> set[str]:
     are payee name, not reference.
     """
     return set(_reference_tokens(description))
+
+
+def bank_text(line: BankLine) -> str:
+    """Everything the bank wrote about a line. Some exports split payee and reference out."""
+    return " ".join(part for part in (line.description, line.counterparty, line.reference) if part)
+
+
+@lru_cache(maxsize=20_000)
+def _item_references(number: str, reference: str) -> frozenset[str]:
+    refs = {normalise_reference(number)} | _reference_tokens(reference)
+    return frozenset(r for r in refs if any(ch.isdigit() for ch in r))
+
+
+def item_references(item: LedgerItem) -> frozenset[str]:
+    """Normalised references that identify a ledger item: its number, and any token with a
+    digit in its reference field ("PLOT WREN-01/3" gives "WREN013"; "APPLICATION" gives none)."""
+    return _item_references(item.number, item.reference)

@@ -1,4 +1,4 @@
-"""Stage 1: deterministic matching. CORE (Rafael writes).
+"""Stage 1: deterministic matching. CORE.
 
 Rule: a bank line and a ledger item match when ALL of
   1. direction agrees (money out <-> bill, money in <-> sales invoice)
@@ -14,9 +14,13 @@ rule is wrong, not unlucky.
 
 from __future__ import annotations
 
+from collections import Counter, defaultdict
 from dataclasses import dataclass
+from datetime import timedelta
 
-from fernrec.models import BankLine, Candidate, LedgerItem
+from fernrec.match.expected import expected_amounts
+from fernrec.match.normalise import bank_text, extract_reference_tokens, item_references
+from fernrec.models import BankLine, Candidate, Direction, LedgerItem, Stage
 
 
 @dataclass(frozen=True)
@@ -37,8 +41,36 @@ def match_deterministic(bank: list[BankLine], ledger: list[LedgerItem],
                         rules: DeterministicRules | None = None) -> StageResult:
     """Return one-to-one Candidates (stage=DETERMINISTIC) plus everything left over.
 
-    Hints: index ledger items by (direction, amount) in a dict so the inner loop is a
-    lookup, not a scan. Then filter by date and reference. Count matches per line and per
-    item to enforce uniqueness. Complexity should be roughly O(n + m), not O(n x m).
+    Ledger items are indexed by (direction, amount), so each bank line is a dict lookup and
+    the whole stage is about O(lines + items), not O(lines x items).
     """
-    raise NotImplementedError("Rafael: exact amount + date window + reference, unique pairs only")
+    rules = rules or DeterministicRules()
+    pre, post = timedelta(days=rules.pre_days), timedelta(days=rules.post_days)
+
+    index: dict[tuple[Direction, int], list[tuple[LedgerItem, str]]] = defaultdict(list)
+    for item in ledger:
+        for label, pence in expected_amounts(item):
+            index[item.direction, pence].append((item, label))
+
+    hits: list[tuple[BankLine, LedgerItem, str]] = []
+    for line in bank:
+        tokens = extract_reference_tokens(bank_text(line))
+        for item, label in index.get((line.direction, abs(line.amount_pence)), []):
+            in_window = item.issue_date - pre <= line.date <= item.due_date + post
+            has_reference = bool(tokens & item_references(item)) or not rules.require_reference
+            if in_window and has_reference:
+                hits.append((line, item, label))
+
+    # Unique on BOTH sides. One hit for the line is not enough: two lines quoting the same
+    # invoice for the same amount (a duplicate payment) is something a person must see.
+    per_line = Counter(line.id for line, _, _ in hits)
+    per_item = Counter(item.id for _, item, _ in hits)
+    candidates = [
+        Candidate((line.id,), (item.id,), Stage.DETERMINISTIC, {}, 1.0,
+                  f"exact amount ({label.replace('_', ' ')}) and reference {item.number}, date in window, only match")
+        for line, item, label in hits if per_line[line.id] == 1 and per_item[item.id] == 1]
+
+    used_bank = {c.bank_ids[0] for c in candidates}
+    used_ledger = {c.ledger_ids[0] for c in candidates}
+    return StageResult(candidates, [b for b in bank if b.id not in used_bank],
+                       [i for i in ledger if i.id not in used_ledger])
